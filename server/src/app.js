@@ -1,6 +1,8 @@
 const express = require("express");
 const cors = require("cors");
 const { pool } = require("./config/db");
+const cookieParser = require("cookie-parser");
+
 
 const app = express();
 
@@ -10,8 +12,9 @@ app.use(
         credentials: true,
     })
 );
-
+const authRoutes = require("./routes/auth.routes");
 app.use(express.json());
+app.use(cookieParser());
 
 app.get("/api/health", async (req, res) => {
     try {
@@ -32,5 +35,8 @@ app.get("/api/health", async (req, res) => {
         });
     }
 });
+
+
+app.use("/api/auth", authRoutes);
 
 module.exports = app;

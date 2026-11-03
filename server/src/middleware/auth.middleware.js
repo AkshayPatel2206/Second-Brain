@@ -1,6 +1,6 @@
 const jwt = require("jsonwebtoken");
 
-const protect = (req,res,next) => {
+const protect = (req, res, next) => {
     try {
         const token = req.cookies.token;
 
@@ -23,7 +23,7 @@ const protect = (req,res,next) => {
             success: false,
             message: "Invalid or expired token"
         });
-        
+
     }
 }
 module.exports = { protect };

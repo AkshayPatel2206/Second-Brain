@@ -109,3 +109,14 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+/* Override root constraints for full-width pages */
+body:has(.auth-page) #root,
+body:has(.docs-page) #root,
+body:has(.rag-chat-page) #root,
+body:has(.rag-chat-layout) #root {
+  width: 100%;
+  max-width: 100%;
+  border: none;
+  text-align: left;
+}

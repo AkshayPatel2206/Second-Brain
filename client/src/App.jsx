@@ -1,33 +1,22 @@
-import { useEffect, useState } from "react";
-import axiosInstance from "./api/axios";
-
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import LoginPage from "./pages/LoginPage";
+import RegisterPage from "./pages/RegisterPage";
+import DocumentsPage from "./pages/DocumentsPage";
+import SemanticSearch from "./components/search/SemanticSearch";
+import RagChat from "./components/RagChat";
 function App() {
-    const [status, setStatus] = useState("Connecting...");
-
-    useEffect(() => {
-        const checkServer = async () => {
-            try {
-                const response = await axiosInstance.get("/health");
-
-                console.log(response.data);
-
-                setStatus(response.data.message);
-            } catch (error) {
-                console.error(error);
-
-                setStatus("Server connection failed");
-            }
-        };
-
-        checkServer();
-    }, []);
-
-    return (
-        <div>
-            <h1>Second Brain</h1>
-            <p>{status}</p>
-        </div>
-    );
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<Navigate to="/login" />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/documents" element={<DocumentsPage />} />
+        <Route path="/search" element={<SemanticSearch />} />
+        <Route path="/chat" element={<RagChat />} />
+      </Routes>
+    </BrowserRouter>
+  );
 }
 
 export default App;

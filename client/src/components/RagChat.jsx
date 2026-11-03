@@ -1,0 +1,764 @@
+import { useState, useRef, useEffect, useMemo } from "react";
+import { useSelector, useDispatch } from "react-redux";
+import { Link, useNavigate } from "react-router-dom";
+import { getMe, logoutUser } from "../features/auth/authSlice";
+import {
+    fetchConversations,
+    fetchConversationById,
+    createConversation,
+    renameConversation,
+    deleteConversation,
+    askQuestion,
+    setActiveConversation,
+    clearChatError,
+    addOptimisticUserMessage,
+} from "../features/chat/chatSlice";
+
+import {
+    Sparkles,
+    Send,
+    ArrowLeft,
+    BookOpen,
+    AlertCircle,
+    X,
+    MessageSquare,
+    FileText,
+    HelpCircle,
+    Lightbulb,
+    LogOut,
+    Plus,
+    Trash2,
+    Pencil,
+    Check,
+    Copy,
+    ChevronDown,
+    ChevronUp,
+    PanelLeft,
+    PanelLeftClose,
+    Search,
+} from "lucide-react";
+import "./RagChat.css";
+
+const SUGGESTION_PROMPTS = [
+    { icon: <HelpCircle />, text: "Summarize my uploaded documents" },
+    { icon: <Lightbulb />, text: "What are the key takeaways?" },
+    { icon: <FileText />, text: "List the main topics covered" },
+    { icon: <MessageSquare />, text: "Explain the core concepts" },
+];
+
+function formatRelativeTime(dateString) {
+    if (!dateString) return "";
+    const date = new Date(dateString);
+    const now = new Date();
+    const diffMs = now - date;
+    const diffMins = Math.floor(diffMs / (1000 * 60));
+    const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+    if (diffMins < 1) return "Just now";
+    if (diffMins < 60) return `${diffMins}m ago`;
+    if (diffHours < 24) return `${diffHours}h ago`;
+    if (diffDays === 1) return "Yesterday";
+    if (diffDays < 7) return `${diffDays}d ago`;
+    return date.toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+    });
+}
+
+function formatAnswer(text) {
+    if (!text) return "";
+
+    return text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+        .replace(/`(.*?)`/g, "<code>$1</code>")
+        .replace(
+            /\[(\d+)\]/g,
+            '<strong class="rag-citation-ref">[$1]</strong>'
+        )
+        .replace(/\n{2,}/g, "</p><p>")
+        .replace(/\n/g, "<br>")
+        .replace(/^/, "<p>")
+        .replace(/$/, "</p>");
+}
+
+const RagChat = () => {
+    const dispatch = useDispatch();
+    const navigate = useNavigate();
+
+    // Redux auth state
+    const { user, isAuthenticated, isLoading: authLoading } = useSelector(
+        (state) => state.auth
+    );
+
+    // Redux chat state
+    const {
+        conversations,
+        activeConversationId,
+        messages,
+        isLoadingConversations,
+        isLoadingMessages,
+        isSendingMessage,
+        error: chatError,
+    } = useSelector((state) => state.chat);
+
+    // Local UI state
+    const [input, setInput] = useState("");
+    const [searchQuery, setSearchQuery] = useState("");
+    const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+    const [editingConvId, setEditingConvId] = useState(null);
+    const [editTitle, setEditTitle] = useState("");
+    const [copiedMsgId, setCopiedMsgId] = useState(null);
+    const [expandedSources, setExpandedSources] = useState({});
+
+    const messagesEndRef = useRef(null);
+    const textareaRef = useRef(null);
+
+    // 1. Auth check on mount
+    useEffect(() => {
+        dispatch(getMe());
+    }, [dispatch]);
+
+    useEffect(() => {
+        if (!authLoading && !isAuthenticated) {
+            navigate("/login");
+        }
+    }, [authLoading, isAuthenticated, navigate]);
+
+    // 2. Fetch conversation history on mount
+    useEffect(() => {
+        dispatch(fetchConversations()).then((res) => {
+            const convs = res.payload;
+            if (convs && convs.length > 0) {
+                const firstId = convs[0].id;
+                dispatch(setActiveConversation(firstId));
+                dispatch(fetchConversationById(firstId));
+            } else {
+                // Auto create initial conversation if user has none
+                dispatch(createConversation("New Chat"));
+            }
+        });
+    }, [dispatch]);
+
+    // 3. Auto-scroll to latest message
+    useEffect(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }, [messages, isSendingMessage]);
+
+    // 4. Auto-resize textarea
+    useEffect(() => {
+        const el = textareaRef.current;
+        if (el) {
+            el.style.height = "auto";
+            el.style.height = Math.min(el.scrollHeight, 130) + "px";
+        }
+    }, [input]);
+
+    // Get active conversation object
+    const activeConversation = useMemo(() => {
+        return conversations.find((c) => c.id === activeConversationId) || null;
+    }, [conversations, activeConversationId]);
+
+    // Filter conversations by search query
+    const filteredConversations = useMemo(() => {
+        if (!searchQuery.trim()) return conversations;
+        const q = searchQuery.toLowerCase();
+        return conversations.filter((c) =>
+            (c.title || "New Chat").toLowerCase().includes(q)
+        );
+    }, [conversations, searchQuery]);
+
+    const getInitials = (name) => {
+        if (!name) return "?";
+        return name
+            .split(" ")
+            .map((n) => n[0])
+            .join("")
+            .toUpperCase()
+            .slice(0, 2);
+    };
+
+    const handleLogout = async () => {
+        await dispatch(logoutUser());
+        navigate("/login");
+    };
+
+    // Switch conversation
+    const handleSelectConversation = (id) => {
+        if (id === activeConversationId) return;
+        dispatch(setActiveConversation(id));
+        dispatch(fetchConversationById(id));
+        if (window.innerWidth < 768) {
+            setIsSidebarOpen(false);
+        }
+    };
+
+    // Create new conversation
+    const handleNewChat = async () => {
+        // If current active conversation is already empty, just stay on it
+        if (messages.length === 0 && activeConversation) {
+            if (window.innerWidth < 768) setIsSidebarOpen(false);
+            textareaRef.current?.focus();
+            return;
+        }
+
+        const action = await dispatch(createConversation("New Chat"));
+        if (createConversation.fulfilled.match(action)) {
+            if (window.innerWidth < 768) setIsSidebarOpen(false);
+            textareaRef.current?.focus();
+        }
+    };
+
+    // Start editing title
+    const handleStartRename = (e, conv) => {
+        e.stopPropagation();
+        setEditingConvId(conv.id);
+        setEditTitle(conv.title || "New Chat");
+    };
+
+    // Save title
+    const handleSaveRename = async (e, id) => {
+        e.stopPropagation();
+        const trimmed = editTitle.trim();
+        if (trimmed) {
+            await dispatch(renameConversation({ id, title: trimmed }));
+        }
+        setEditingConvId(null);
+    };
+
+    // Cancel rename
+    const handleCancelRename = (e) => {
+        e.stopPropagation();
+        setEditingConvId(null);
+    };
+
+    // Delete conversation
+    const handleDeleteConversation = async (e, id) => {
+        e.stopPropagation();
+        if (window.confirm("Are you sure you want to delete this chat?")) {
+            const isDeletingActive = id === activeConversationId;
+            const remaining = conversations.filter((c) => c.id !== id);
+            await dispatch(deleteConversation(id));
+            if (isDeletingActive) {
+                if (remaining.length > 0) {
+                    dispatch(fetchConversationById(remaining[0].id));
+                } else {
+                    dispatch(createConversation("New Chat"));
+                }
+            }
+        }
+    };
+
+    // Send a message
+    const sendMessage = async (questionText) => {
+        const text = (questionText || input).trim();
+        if (!text || isSendingMessage) return;
+
+        setInput("");
+        dispatch(clearChatError());
+
+        let convId = activeConversationId;
+        if (!convId) {
+            const createAction = await dispatch(createConversation("New Chat"));
+            if (createConversation.fulfilled.match(createAction)) {
+                convId = createAction.payload.id;
+            } else {
+                return;
+            }
+        }
+
+        // 1. Optimistic UI update
+        dispatch(addOptimisticUserMessage({ content: text }));
+
+        // 2. Dispatch RAG ask to backend
+        await dispatch(
+            askQuestion({
+                question: text,
+                conversationId: convId,
+            })
+        );
+    };
+
+    const handleSubmit = (e) => {
+        e.preventDefault();
+        sendMessage();
+    };
+
+    const handleKeyDown = (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage();
+        }
+    };
+
+    const handleCopy = (content, id) => {
+        navigator.clipboard.writeText(content);
+        setCopiedMsgId(id);
+        setTimeout(() => setCopiedMsgId(null), 2000);
+    };
+
+    const toggleSourceExpand = (sourceKey) => {
+        setExpandedSources((prev) => ({
+            ...prev,
+            [sourceKey]: !prev[sourceKey],
+        }));
+    };
+
+    const hasMessages = messages.length > 0;
+
+    return (
+        <div className={`rag-chat-layout ${isSidebarOpen ? "sidebar-open" : "sidebar-collapsed"}`}>
+            {/* ── Left Sidebar (Conversation History) ── */}
+            <aside className="rag-sidebar">
+                {/* Sidebar Header */}
+                <div className="rag-sidebar-header">
+                    <div className="rag-sidebar-title-group">
+                        <MessageSquare className="rag-sidebar-icon" />
+                        <h2>Chat History</h2>
+                        <span className="rag-chat-count">{conversations.length}</span>
+                    </div>
+
+                    <button
+                        className="rag-sidebar-close-btn"
+                        onClick={() => setIsSidebarOpen(false)}
+                        aria-label="Close sidebar"
+                    >
+                        <PanelLeftClose size={18} />
+                    </button>
+                </div>
+
+                {/* New Chat Button */}
+                <div className="rag-new-chat-wrapper">
+                    <button
+                        className="rag-new-chat-btn"
+                        onClick={handleNewChat}
+                        disabled={isSendingMessage}
+                    >
+                        <Plus size={18} />
+                        <span>New Chat</span>
+                    </button>
+                </div>
+
+                {/* Conversation Search Bar */}
+                {conversations.length > 3 && (
+                    <div className="rag-sidebar-search">
+                        <Search size={14} className="rag-search-icon" />
+                        <input
+                            type="text"
+                            placeholder="Search chats..."
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                        />
+                        {searchQuery && (
+                            <button
+                                className="rag-search-clear"
+                                onClick={() => setSearchQuery("")}
+                            >
+                                <X size={12} />
+                            </button>
+                        )}
+                    </div>
+                )}
+
+                {/* Conversations List */}
+                <div className="rag-conversations-list">
+                    {isLoadingConversations && conversations.length === 0 ? (
+                        <div className="rag-sidebar-loading">
+                            <span className="spinner" />
+                            <span>Loading chats...</span>
+                        </div>
+                    ) : filteredConversations.length === 0 ? (
+                        <div className="rag-sidebar-empty">
+                            <p>{searchQuery ? "No matching chats found." : "No chats yet."}</p>
+                            {!searchQuery && (
+                                <button
+                                    className="rag-empty-create-btn"
+                                    onClick={handleNewChat}
+                                >
+                                    Start your first chat
+                                </button>
+                            )}
+                        </div>
+                    ) : (
+                        filteredConversations.map((conv) => {
+                            const isActive = conv.id === activeConversationId;
+                            const isEditing = editingConvId === conv.id;
+
+                            return (
+                                <div
+                                    key={conv.id}
+                                    className={`rag-conv-item ${isActive ? "active" : ""}`}
+                                    onClick={() => handleSelectConversation(conv.id)}
+                                >
+                                    <div className="rag-conv-main">
+                                        <MessageSquare size={16} className="rag-conv-icon" />
+
+                                        {isEditing ? (
+                                            <form
+                                                className="rag-conv-rename-form"
+                                                onSubmit={(e) => {
+                                                    e.preventDefault();
+                                                    handleSaveRename(e, conv.id);
+                                                }}
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                <input
+                                                    type="text"
+                                                    value={editTitle}
+                                                    onChange={(e) => setEditTitle(e.target.value)}
+                                                    autoFocus
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === "Escape") handleCancelRename(e);
+                                                    }}
+                                                />
+                                                <button
+                                                    type="submit"
+                                                    className="rag-btn-icon save"
+                                                    title="Save"
+                                                >
+                                                    <Check size={14} />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="rag-btn-icon cancel"
+                                                    onClick={handleCancelRename}
+                                                    title="Cancel"
+                                                >
+                                                    <X size={14} />
+                                                </button>
+                                            </form>
+                                        ) : (
+                                            <div className="rag-conv-info">
+                                                <span className="rag-conv-title" title={conv.title || "New Chat"}>
+                                                    {conv.title || "New Chat"}
+                                                </span>
+                                                <span className="rag-conv-time">
+                                                    {formatRelativeTime(conv.updated_at || conv.created_at)}
+                                                </span>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {!isEditing && (
+                                        <div className="rag-conv-actions" onClick={(e) => e.stopPropagation()}>
+                                            <button
+                                                className="rag-btn-icon"
+                                                onClick={(e) => handleStartRename(e, conv)}
+                                                title="Rename chat"
+                                            >
+                                                <Pencil size={13} />
+                                            </button>
+                                            <button
+                                                className="rag-btn-icon delete"
+                                                onClick={(e) => handleDeleteConversation(e, conv.id)}
+                                                title="Delete chat"
+                                            >
+                                                <Trash2 size={13} />
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })
+                    )}
+                </div>
+
+                {/* Sidebar Footer */}
+                <div className="rag-sidebar-footer">
+                    <Link to="/documents" className="rag-sidebar-link">
+                        <FileText size={16} />
+                        <span>Manage Documents</span>
+                    </Link>
+                </div>
+            </aside>
+
+            {/* Mobile Backdrop Overlay */}
+            {isSidebarOpen && (
+                <div
+                    className="rag-sidebar-backdrop"
+                    onClick={() => setIsSidebarOpen(false)}
+                />
+            )}
+
+            {/* ── Main Chat Area ── */}
+            <main className="rag-main-content">
+                {/* Navbar */}
+                <header className="rag-chat-navbar">
+                    <div className="rag-navbar-left">
+                        {!isSidebarOpen && (
+                            <button
+                                className="rag-sidebar-toggle-btn"
+                                onClick={() => setIsSidebarOpen(true)}
+                                aria-label="Open sidebar"
+                                title="Open chat history"
+                            >
+                                <PanelLeft size={19} />
+                            </button>
+                        )}
+
+                        <div className="rag-active-chat-heading">
+                            <span className="rag-brand-text">Second Brain AI</span>
+                            {activeConversation && (
+                                <>
+                                    <span className="rag-heading-divider">/</span>
+                                    <span className="rag-active-chat-title" title={activeConversation.title}>
+                                        {activeConversation.title || "New Chat"}
+                                    </span>
+                                </>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="rag-navbar-right">
+                        <Link to="/documents" className="rag-nav-docs-link">
+                            <ArrowLeft size={16} />
+                            <span>Documents</span>
+                        </Link>
+
+                        {user && (
+                            <div className="docs-navbar-user">
+                                <div className="docs-navbar-avatar">
+                                    {getInitials(user.name)}
+                                </div>
+                                <span>{user.name}</span>
+                            </div>
+                        )}
+
+                        <button
+                            className="btn-logout"
+                            onClick={handleLogout}
+                            title="Sign out"
+                        >
+                            <LogOut size={16} />
+                            <span>Logout</span>
+                        </button>
+                    </div>
+                </header>
+
+                {/* Chat Scroll Area */}
+                <div className="rag-chat-scroll-area">
+                    {/* Welcome Header — shown when active chat has no messages */}
+                    {!hasMessages && !isLoadingMessages && (
+                        <div className="rag-chat-header">
+                            <div className="rag-chat-header-icon">
+                                <Sparkles />
+                            </div>
+                            <h1>Ask your Second Brain</h1>
+                            <p>
+                                Ask questions about your uploaded documents and get
+                                AI-powered answers grounded in your notes with source citations.
+                            </p>
+
+                            <div className="rag-suggestions">
+                                {SUGGESTION_PROMPTS.map((s, i) => (
+                                    <button
+                                        key={i}
+                                        className="rag-suggestion-chip"
+                                        onClick={() => sendMessage(s.text)}
+                                        disabled={isSendingMessage}
+                                    >
+                                        {s.icon}
+                                        <span>{s.text}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Messages Loading Spinner */}
+                    {isLoadingMessages && (
+                        <div className="rag-messages-loading">
+                            <span className="spinner" />
+                            <span>Loading conversation history...</span>
+                        </div>
+                    )}
+
+                    {/* Messages List */}
+                    <div className="rag-messages">
+                        {messages.map((msg) => {
+                            const isUser = msg.role === "user";
+                            const msgKey = msg.id || `${msg.role}-${msg.created_at}`;
+
+                            return (
+                                <div
+                                    key={msgKey}
+                                    className={`rag-message ${isUser ? "user" : "assistant"}`}
+                                >
+                                    {/* Avatar */}
+                                    <div
+                                        className={`rag-avatar ${isUser ? "human" : "ai"}`}
+                                    >
+                                        {isUser ? (
+                                            getInitials(user?.name)
+                                        ) : (
+                                            <Sparkles size={18} />
+                                        )}
+                                    </div>
+
+                                    {/* Bubble */}
+                                    <div className="rag-bubble">
+                                        <div
+                                            className="rag-bubble-body"
+                                            dangerouslySetInnerHTML={{
+                                                __html: formatAnswer(msg.content),
+                                            }}
+                                        />
+
+                                        {/* Assistant message action bar */}
+                                        {!isUser && (
+                                            <div className="rag-message-actions">
+                                                <button
+                                                    className="rag-msg-action-btn"
+                                                    onClick={() => handleCopy(msg.content, msgKey)}
+                                                    title="Copy response"
+                                                >
+                                                    {copiedMsgId === msgKey ? (
+                                                        <>
+                                                            <Check size={13} className="text-green" />
+                                                            <span>Copied!</span>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Copy size={13} />
+                                                            <span>Copy</span>
+                                                        </>
+                                                    )}
+                                                </button>
+                                            </div>
+                                        )}
+
+                                        {/* Source Citations with Expandable Content */}
+                                        {!isUser && msg.sources && msg.sources.length > 0 && (
+                                            <div className="rag-sources">
+                                                <div className="rag-sources-label">
+                                                    <BookOpen size={13} />
+                                                    <span>Verified Sources ({msg.sources.length})</span>
+                                                </div>
+                                                <div className="rag-source-list">
+                                                    {msg.sources.map((src, sIdx) => {
+                                                        const sourceKey = `${msgKey}-src-${src.documentId || sIdx}-${src.chunkIndex || sIdx}`;
+                                                        const isExpanded = !!expandedSources[sourceKey];
+
+                                                        return (
+                                                            <div
+                                                                key={sourceKey}
+                                                                className={`rag-source-item ${isExpanded ? "expanded" : ""}`}
+                                                            >
+                                                                <div
+                                                                    className="rag-source-header"
+                                                                    onClick={() => toggleSourceExpand(sourceKey)}
+                                                                >
+                                                                    <span className="rag-source-number">
+                                                                        {src.number || sIdx + 1}
+                                                                    </span>
+                                                                    <span className="rag-source-title" title={src.title}>
+                                                                        {src.title}
+                                                                    </span>
+                                                                    {src.similarity && (
+                                                                        <span className="rag-source-similarity">
+                                                                            {(src.similarity * 100).toFixed(1)}% match
+                                                                        </span>
+                                                                    )}
+                                                                    <button
+                                                                        className="rag-source-expand-btn"
+                                                                        aria-label={isExpanded ? "Collapse source preview" : "Expand source preview"}
+                                                                    >
+                                                                        {isExpanded ? (
+                                                                            <ChevronUp size={14} />
+                                                                        ) : (
+                                                                            <ChevronDown size={14} />
+                                                                        )}
+                                                                    </button>
+                                                                </div>
+
+                                                                {isExpanded && src.content && (
+                                                                    <div className="rag-source-content">
+                                                                        <p>{src.content}</p>
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
+
+                        {/* Typing / Generating indicator */}
+                        {isSendingMessage && (
+                            <div className="rag-message assistant">
+                                <div className="rag-avatar ai">
+                                    <Sparkles size={18} />
+                                </div>
+                                <div className="rag-bubble rag-typing-bubble">
+                                    <div className="rag-typing-dots">
+                                        <span></span>
+                                        <span></span>
+                                        <span></span>
+                                    </div>
+                                    <span className="rag-typing-text">
+                                        Searching documents & generating answer...
+                                    </span>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Error Alert */}
+                        {chatError && (
+                            <div className="rag-error">
+                                <AlertCircle size={16} />
+                                <span>{chatError}</span>
+                                <button
+                                    className="rag-error-dismiss"
+                                    onClick={() => dispatch(clearChatError())}
+                                    title="Dismiss"
+                                >
+                                    <X size={14} />
+                                </button>
+                            </div>
+                        )}
+
+                        <div ref={messagesEndRef} />
+                    </div>
+                </div>
+
+                {/* Fixed Bottom Input Bar */}
+                <div className="rag-input-wrapper">
+                    <div className="rag-input-inner">
+                        <form className="rag-input-form" onSubmit={handleSubmit}>
+                            <textarea
+                                ref={textareaRef}
+                                rows={1}
+                                value={input}
+                                onChange={(e) => setInput(e.target.value)}
+                                onKeyDown={handleKeyDown}
+                                placeholder="Ask a question about your documents... (Shift+Enter for new line)"
+                                disabled={isSendingMessage}
+                            />
+                            <button
+                                type="submit"
+                                className="rag-send-btn"
+                                disabled={isSendingMessage || !input.trim()}
+                                aria-label="Send message"
+                                title="Send question"
+                            >
+                                <Send size={18} />
+                            </button>
+                        </form>
+                        <p className="rag-input-hint">
+                            Answers are grounded in your uploaded documents with cited references
+                        </p>
+                    </div>
+                </div>
+            </main>
+        </div>
+    );
+};
+
+export default RagChat;

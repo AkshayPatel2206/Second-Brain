@@ -2,12 +2,13 @@ const express = require("express");
 const cors = require("cors");
 const { pool } = require("./config/db");
 const cookieParser = require("cookie-parser");
-
+const multer = require("multer");
 const app = express();
 
+const allowedOrigin = process.env.CLIENT_URL || "http://localhost:5173";
 app.use(
     cors({
-        origin: "http://localhost:5173",
+        origin: allowedOrigin,
         credentials: true,
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allowedHeaders: ["Content-Type", "Authorization"]
@@ -15,7 +16,7 @@ app.use(
 );
 
 app.options(/.*/, cors({
-    origin: "http://localhost:5173",
+    origin: allowedOrigin,
     credentials: true
 }));
 const authRoutes = require("./routes/auth.routes");
@@ -54,4 +55,27 @@ app.use("/api/documents", documentRoutes);
 app.use("/api/search", searchRoutes);
 app.use("/api/rag", ragRoutes);
 app.use("/api/conversations", conversationRoutes);
+
+app.use((err, req, res, next) => {
+    // errors from Multer itself, such as a file that is too large
+    if (err instanceof multer.MulterError) {
+        const message = err.code === "LIMIT_FILE_SIZE"
+            ? "File exceeds 5MB limit"
+            : err.message;
+
+        return res.status(400).json({ success: false, message });
+    }
+
+    // error from your fileFilter (wrong file type)
+    if (err.message?.startsWith("Only PDF")) {
+        return res.status(400).json({ success: false, message: err.message });
+    }
+
+    // any other error
+    console.error(err);
+    return res.status(err.status || 500).json({
+        success: false,
+        message: "Something went wrong"
+    });
+});
 module.exports = app;

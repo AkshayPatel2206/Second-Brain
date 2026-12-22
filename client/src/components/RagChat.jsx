@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
-import { getMe, logoutUser } from "../features/auth/authSlice";
+import { logoutUser } from "../features/auth/authSlice";
 import {
     fetchConversations,
     fetchConversationById,
@@ -90,9 +90,7 @@ const RagChat = () => {
     const navigate = useNavigate();
 
     // Redux auth state
-    const { user, isAuthenticated, isLoading: authLoading } = useSelector(
-        (state) => state.auth
-    );
+    const { user } = useSelector((state) => state.auth);
 
     // Redux chat state
     const {
@@ -117,18 +115,7 @@ const RagChat = () => {
     const messagesEndRef = useRef(null);
     const textareaRef = useRef(null);
 
-    // 1. Auth check on mount
-    useEffect(() => {
-        dispatch(getMe());
-    }, [dispatch]);
-
-    useEffect(() => {
-        if (!authLoading && !isAuthenticated) {
-            navigate("/login");
-        }
-    }, [authLoading, isAuthenticated, navigate]);
-
-    // 2. Fetch conversation history on mount
+    // 1. Fetch conversation history on mount
     useEffect(() => {
         dispatch(fetchConversations()).then((res) => {
             const convs = res.payload;
@@ -468,6 +455,10 @@ const RagChat = () => {
 
                 {/* Sidebar Footer */}
                 <div className="rag-sidebar-footer">
+                    <Link to="/search" className="rag-sidebar-link">
+                        <Search size={16} />
+                        <span>Semantic Search</span>
+                    </Link>
                     <Link to="/documents" className="rag-sidebar-link">
                         <FileText size={16} />
                         <span>Manage Documents</span>

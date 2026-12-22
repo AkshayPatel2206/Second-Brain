@@ -90,7 +90,7 @@ const DocumentUpload = () => {
                     <input
                         ref={fileInputRef}
                         type="file"
-                        accept=".pdf,.txt,.docx"
+                        accept=".pdf,.txt,.md,.docx"
                         onChange={handleFileChange}
                     />
                     <div className="upload-dropzone-icon">
@@ -100,7 +100,7 @@ const DocumentUpload = () => {
                         Drop your file here, or{" "}
                         <span className="browse-link">browse</span>
                     </h3>
-                    <p>Supports PDF, TXT, and DOCX files</p>
+                    <p>Supports PDF, TXT,MD, and DOCX files</p>
                 </div>
 
                 {/* Selected file */}

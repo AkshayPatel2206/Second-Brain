@@ -1,7 +1,7 @@
 const { pool } = require("../config/db");
 const fs = require("fs/promises");
 const path = require("path");
-const { extractTextFromPDF } = require("../services/pdfService");
+const { extractTextFromFile } = require("../services/textExtractorService");
 const { chunkText, saveChunks } = require("../services/chunkService");
 const {
     generateEmbedding,
@@ -17,7 +17,7 @@ const uploadDocument = async (req, res) => {
         if (!req.file) {
             return res.status(400).json({
                 success: false,
-                msg: "No file uploaded"
+                message: "No file uploaded"
             });
         }
 
@@ -26,22 +26,24 @@ const uploadDocument = async (req, res) => {
         const userId = req.user.id;
         const title = path.parse(req.file.originalname).name;
         const filename = req.file.originalname;
-        const fileType = req.file.mimetype;
+        const fileType = filename.toLowerCase().endsWith(".md")
+            ? "text/markdown"
+            : req.file.mimetype;
         const fileSize = req.file.size;
         const storedPath = `uploads/${req.file.filename}`;
 
-        // 1. Extract text from PDF
-        const content = await extractTextFromPDF(filepath);
+        // 1. Extract text from File
+        const content = await extractTextFromFile(filepath, fileType);
 
         if (!content || !content.trim()) {
-            throw new Error("No readable text found in PDF");
+            throw new Error("No readable text found in File");
         }
 
         // 2. Split text into chunks
         const chunks = chunkText(content, 1000, 200);
 
         if (!chunks.length) {
-            throw new Error("No chunks generated from PDF");
+            throw new Error("No chunks generated from File");
         }
 
         // 3. Save document with PROCESSING status
@@ -129,7 +131,7 @@ const uploadDocument = async (req, res) => {
 
         return res.status(500).json({
             success: false,
-            msg: "Document upload or processing failed"
+            message: "Document upload or processing failed"
         });
     }
 };
@@ -152,7 +154,7 @@ const getDocuments = async (req, res) => {
         });
     } catch (error) {
         console.error("Error fetching documents", error);
-        return res.status(500).json({ success: false, msg: "Failed to fetch documents" });
+        return res.status(500).json({ success: false, message: "Failed to fetch documents" });
     }
 }
 

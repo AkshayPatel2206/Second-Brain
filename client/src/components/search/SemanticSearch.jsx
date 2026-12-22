@@ -1,5 +1,19 @@
 import { useState } from "react";
-import axios from "axios";
+import { useDispatch, useSelector } from "react-redux";
+import { Link, useNavigate } from "react-router-dom";
+import axiosInstance, { API_BASE_URL } from "../../api/axios";
+import { logoutUser } from "../../features/auth/authSlice";
+import {
+    Brain,
+    Search,
+    Sparkles,
+    ArrowLeft,
+    LogOut,
+    FileText,
+    AlertCircle,
+    ExternalLink,
+} from "lucide-react";
+import "./SemanticSearch.css";
 
 const SemanticSearch = () => {
     const [question, setQuestion] = useState("");
@@ -8,10 +22,29 @@ const SemanticSearch = () => {
     const [error, setError] = useState("");
     const [searched, setSearched] = useState(false);
 
+    const dispatch = useDispatch();
+    const navigate = useNavigate();
+    const { user } = useSelector((state) => state.auth);
+
+    const getInitials = (name) => {
+        if (!name) return "?";
+        return name
+            .split(" ")
+            .map((n) => n[0])
+            .join("")
+            .toUpperCase()
+            .slice(0, 2);
+    };
+
+    const handleLogout = async () => {
+        await dispatch(logoutUser());
+        navigate("/login");
+    };
+
     const handleSearch = async (e) => {
         e.preventDefault();
-
-        if (!question.trim()) return;
+        const trimmed = question.trim();
+        if (!trimmed || loading) return;
 
         setSearched(true);
 
@@ -20,22 +53,16 @@ const SemanticSearch = () => {
             setError("");
             setResults([]);
 
-            const response = await axios.post(
-                "http://localhost:4000/api/search/semantic",
-                { question: question.trim() },
-                { withCredentials: true }
-            );
+            const response = await axiosInstance.post("/search/semantic", {
+                question: trimmed,
+            });
 
-            console.log("API response:", response.data);
             setResults(response.data.results || []);
         } catch (err) {
-            console.error("Search error:", err);
-            console.error("Error response:", err.response?.data);
-
             setError(
                 err.response?.data?.message ||
-                err.message ||
-                "Failed to search documents"
+                    err.message ||
+                    "Failed to search documents"
             );
         } finally {
             setLoading(false);
@@ -43,76 +70,154 @@ const SemanticSearch = () => {
     };
 
     return (
-        <div className="max-w-4xl mx-auto p-6">
-            <h1 className="text-2xl font-bold mb-2">
-                Semantic Search
-            </h1>
-
-            <p className="text-gray-500 mb-6">
-                Ask a question and find relevant information
-                from your uploaded documents.
-            </p>
-
-            <form onSubmit={handleSearch} className="flex gap-3 mb-6">
-                <input
-                    type="text"
-                    value={question}
-                    onChange={(e) => setQuestion(e.target.value)}
-                    placeholder="Ask about your documents..."
-                    className="flex-1 border rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
-                />
-
-                <button
-                    type="submit"
-                    disabled={loading || !question.trim()}
-                    className="bg-blue-600 text-white px-6 py-3 rounded-lg disabled:opacity-50"
-                >
-                    {loading ? "Searching..." : "Search"}
-                </button>
-            </form>
-
-            {error && (
-                <p className="text-red-600 mb-4">{error}</p>
-            )}
-
-            {results.length > 0 && (
-                <div className="space-y-4">
-                    <h2 className="text-lg font-semibold">
-                        Search Results ({results.length})
-                    </h2>
-
-                    {results.map((result) => (
-                        <div
-                            key={result.id}
-                            className="border rounded-lg p-4"
-                        >
-                            <div className="flex justify-between gap-4 mb-2">
-                                <h3 className="font-semibold">
-                                    {result.title}
-                                </h3>
-
-                                <span className="text-sm text-green-700 whitespace-nowrap">
-                                    {(result.similarity * 100).toFixed(1)}% similarity
-                                </span>
-                            </div>
-
-                            <p className="text-sm text-gray-500 mb-2">
-                                Chunk {result.chunk_index}
-                            </p>
-
-                            <p className="whitespace-pre-wrap text-gray-700">
-                                {result.content}
-                            </p>
-                        </div>
-                    ))}
+        <div className="search-page">
+            {/* Navbar */}
+            <nav className="docs-navbar">
+                <div className="docs-navbar-brand">
+                    <div className="docs-navbar-logo">
+                        <Brain />
+                    </div>
+                    <span className="docs-navbar-title">Second Brain</span>
                 </div>
-            )}
 
-            {searched && !loading && !error && results.length === 0 && (
-                <p className="text-gray-500">
-                    No matching documents found.
-                </p>
-            )}
+                <div className="docs-navbar-actions">
+                    {user && (
+                        <div className="docs-navbar-user">
+                            <div className="docs-navbar-avatar">
+                                {getInitials(user.name)}
+                            </div>
+                            <span>{user.name}</span>
+                        </div>
+                    )}
+                    <Link to="/documents" className="btn-search-nav">
+                        <ArrowLeft />
+                        Documents
+                    </Link>
+                    <Link to="/chat" className="btn-chat-nav">
+                        <Sparkles />
+                        AI Chat
+                    </Link>
+                    <button className="btn-logout" onClick={handleLogout}>
+                        <LogOut />
+                        Logout
+                    </button>
+                </div>
+            </nav>
+
+            {/* Content */}
+            <main className="search-content">
+                <div className="search-header">
+                    <h1>Semantic Search</h1>
+                    <p>
+                        Search by meaning across your uploaded documents using
+                        vector similarity.
+                    </p>
+                </div>
+
+                <form onSubmit={handleSearch} className="semantic-search-form">
+                    <div className="semantic-input-wrapper">
+                        <Search className="semantic-input-icon" />
+                        <input
+                            type="text"
+                            value={question}
+                            onChange={(e) => setQuestion(e.target.value)}
+                            placeholder="Ask a question or describe a concept..."
+                        />
+                    </div>
+
+                    <button
+                        type="submit"
+                        disabled={loading || !question.trim()}
+                        className="semantic-submit-btn"
+                    >
+                        {loading ? (
+                            <>
+                                <span className="btn-spinner" />
+                                Searching...
+                            </>
+                        ) : (
+                            <>
+                                <Search />
+                                Search
+                            </>
+                        )}
+                    </button>
+                </form>
+
+                {error && (
+                    <div className="search-error">
+                        <AlertCircle />
+                        <span>{error}</span>
+                    </div>
+                )}
+
+                {results.length > 0 && (
+                    <div className="search-results-section">
+                        <div className="search-results-header">
+                            <h2>Top Matches</h2>
+                            <span className="search-results-count">
+                                {results.length}{" "}
+                                {results.length === 1 ? "chunk" : "chunks"}
+                            </span>
+                        </div>
+
+                        <div className="search-results-list">
+                            {results.map((result, idx) => (
+                                <article
+                                    key={result.id}
+                                    className="search-result-card"
+                                    style={{ animationDelay: `${idx * 0.05}s` }}
+                                >
+                                    <div className="search-result-top">
+                                        <div className="search-result-title-group">
+                                            <FileText className="search-result-doc-icon" />
+                                            <div>
+                                                <h3>{result.title}</h3>
+                                                <span className="search-result-chunk">
+                                                    Chunk #{result.chunk_index}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <div className="search-result-actions">
+                                            <span className="search-similarity-badge">
+                                                {(result.similarity * 100).toFixed(1)}% match
+                                            </span>
+                                            {result.document_id && (
+                                                <a
+                                                    href={`${API_BASE_URL}/documents/${result.document_id}`}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="search-open-doc"
+                                                    title="Open original document"
+                                                >
+                                                    <ExternalLink />
+                                                    Open
+                                                </a>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <p className="search-result-snippet">
+                                        {result.content}
+                                    </p>
+                                </article>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {searched && !loading && !error && results.length === 0 && (
+                    <div className="search-empty">
+                        <Search />
+                        <h3>No matching chunks found</h3>
+                        <p>
+                            Try rephrasing your query or uploading more
+                            documents first.
+                        </p>
+                    </div>
+                )}
+            </main>
         </div>
     );
 };

@@ -1,7 +1,8 @@
-require("dotenv").config();
+const path = require("path");
+require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 
-const { pool } = require("./src/config/db");
-const { generateEmbedding } = require("./src/services/embeddingService");
+const { pool } = require("../src/config/db");
+const { generateEmbedding } = require("../src/services/embeddingService");
 
 const test = async () => {
     try {
@@ -37,7 +38,6 @@ const test = async () => {
         );
 
         console.log("Embedding saved successfully.");
-
     } catch (error) {
         console.error("Error:", error);
     } finally {

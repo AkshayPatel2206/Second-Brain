@@ -14,13 +14,16 @@ const fileFilter = (req, file, cb) => {
     const allowedTypes = [
         "application/pdf",
         "text/plain",
+        "text/markdown",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     ];
 
-    if (allowedTypes.includes(file.mimetype)) {
+    const isMarkdown = path.extname(file.originalname).toLowerCase() === ".md";
+
+    if (allowedTypes.includes(file.mimetype) || isMarkdown) {
         cb(null, true);
     } else {
-        cb(new Error("Only PDF, TXT, and DOCX files are allowed"));
+        cb(new Error("Only PDF, TXT,MD, and DOCX files are allowed"));
     }
 };
 

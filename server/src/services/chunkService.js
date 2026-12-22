@@ -15,6 +15,14 @@ const chunkText = (
     }
 
     const recursiveSplit = (text, separatorIndex) => {
+        if (separatorIndex >= separators.length) {
+            const slices = [];
+            for (let i = 0; i < text.length; i += chunkSize) {
+                slices.push(text.slice(i, i + chunkSize));
+            }
+            return slices;
+        }
+
         if (text.length <= chunkSize) {
             return [text];
         }
@@ -25,7 +33,7 @@ const chunkText = (
         let currentChunk = "";
 
         for (const part of parts) {
-            const newChunk = currentChunk + part;
+            const newChunk = currentChunk ? `${currentChunk}${separator}${part}` : part;
 
             if (newChunk.length <= chunkSize) {
                 currentChunk = newChunk;
@@ -55,7 +63,9 @@ const chunkText = (
 
     }
 
-    const chunks = recursiveSplit(text, 0);
+    const cleanedText = text.replace(/\r\n/g, "\n").trim();
+
+    const chunks = recursiveSplit(cleanedText, 0);
 
     const overlappedChunk = [];
 
@@ -66,9 +76,9 @@ const chunkText = (
             const prevChunk = chunks[i - 1];
             const overlap = prevChunk.slice(-chunkOverlap);
 
-            chunk = overlap + chunk;
+            chunk = overlap + " " + chunk;
         }
-        overlappedChunk.push(chunk);
+        overlappedChunk.push(chunk.trim());
 
 
 

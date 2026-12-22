@@ -1,11 +1,11 @@
+const path = require("path");
+require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 
-require("dotenv").config();
-
-const { pool } = require("./src/config/db");
+const { pool } = require("../src/config/db");
 const {
     generateEmbedding,
     saveChunkEmbedding,
-} = require("./src/services/embeddingService");
+} = require("../src/services/embeddingService");
 
 const backfillEmbeddings = async () => {
     try {

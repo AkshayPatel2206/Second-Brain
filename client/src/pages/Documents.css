@@ -113,7 +113,35 @@
     height: 15px;
 }
 
-/* ── AI Chat Nav Button ────────────────── */
+/* ── AI Chat & Search Nav Buttons ──────── */
+.btn-search-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    font-family: inherit;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-decoration: none;
+}
+
+.btn-search-nav:hover {
+    color: var(--accent);
+    border-color: var(--accent-border);
+    background: var(--accent-bg);
+}
+
+.btn-search-nav svg {
+    width: 15px;
+    height: 15px;
+}
+
 .btn-chat-nav {
     display: flex;
     align-items: center;
@@ -529,6 +557,19 @@
     color: var(--accent);
 }
 
+.doc-card-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity 0.2s;
+}
+
+.doc-card:hover .doc-card-actions {
+    opacity: 1;
+}
+
+.btn-view,
 .btn-delete {
     display: flex;
     align-items: center;
@@ -541,12 +582,12 @@
     color: var(--text);
     cursor: pointer;
     transition: all 0.2s;
-    opacity: 0;
     flex-shrink: 0;
 }
 
-.doc-card:hover .btn-delete {
-    opacity: 1;
+.btn-view:hover {
+    color: var(--accent);
+    background: var(--accent-bg);
 }
 
 .btn-delete:hover {
@@ -554,6 +595,7 @@
     background: rgba(239, 68, 68, 0.1);
 }
 
+.btn-view svg,
 .btn-delete svg {
     width: 16px;
     height: 16px;

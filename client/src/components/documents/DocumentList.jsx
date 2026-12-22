@@ -14,7 +14,9 @@ import {
     Tag,
     FolderOpen,
     AlertCircle,
+    ExternalLink,
 } from "lucide-react";
+import { API_BASE_URL } from "../../api/axios";
 
 const DocumentList = () => {
     const dispatch = useDispatch();
@@ -43,6 +45,23 @@ const DocumentList = () => {
         dispatch(deleteDocument(id));
     };
 
+    const handleViewDocument = (id) => {
+        window.open(`${API_BASE_URL}/documents/${id}`, "_blank", "noopener,noreferrer");
+    };
+
+    const getFileTypeLabel = (doc) => {
+        if (doc.filename && doc.filename.includes(".")) {
+            return doc.filename.split(".").pop().toUpperCase();
+        }
+        if (!doc.file_type) return "FILE";
+        const t = doc.file_type.toLowerCase();
+        if (t.includes("pdf")) return "PDF";
+        if (t.includes("markdown")) return "MD";
+        if (t.includes("text")) return "TXT";
+        if (t.includes("wordprocessingml")) return "DOCX";
+        return doc.file_type.split("/").pop().toUpperCase();
+    };
+
     const formatSize = (bytes) => {
         if (!bytes) return "—";
         if (bytes < 1024) return `${bytes} B`;
@@ -68,7 +87,7 @@ const DocumentList = () => {
     const getStatusClass = (status) => {
         if (!status) return "";
         const s = status.toLowerCase();
-        if (s === "processed") return "processed";
+        if (s === "processed" || s === "completed") return "processed";
         if (s === "processing") return "processing";
         if (s === "pending") return "pending";
         if (s === "failed") return "failed";
@@ -156,14 +175,23 @@ const DocumentList = () => {
                                 >
                                     {getFileIcon(doc.file_type)}
                                 </div>
-                                <button
-                                    className="btn-delete"
-                                    onClick={() => handleDelete(doc.id)}
-                                    disabled={loading}
-                                    title="Delete document"
-                                >
-                                    <Trash2 />
-                                </button>
+                                <div className="doc-card-actions">
+                                    <button
+                                        className="btn-view"
+                                        onClick={() => handleViewDocument(doc.id)}
+                                        title="View document"
+                                    >
+                                        <ExternalLink />
+                                    </button>
+                                    <button
+                                        className="btn-delete"
+                                        onClick={() => handleDelete(doc.id)}
+                                        disabled={loading}
+                                        title="Delete document"
+                                    >
+                                        <Trash2 />
+                                    </button>
+                                </div>
                             </div>
 
                             <h3 className="doc-card-title">
@@ -171,13 +199,10 @@ const DocumentList = () => {
                             </h3>
 
                             <div className="doc-card-meta">
-                                {doc.file_type && (
+                                {(doc.file_type || doc.filename) && (
                                     <span className="doc-meta-tag">
                                         <Tag />
-                                        {doc.file_type
-                                            .split("/")
-                                            .pop()
-                                            .toUpperCase()}
+                                        {getFileTypeLabel(doc)}
                                     </span>
                                 )}
                                 <span className="doc-meta-tag">

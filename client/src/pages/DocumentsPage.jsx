@@ -1,20 +1,15 @@
-import { useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate, Link } from "react-router-dom";
-import { getMe, logoutUser } from "../features/auth/authSlice";
+import { logoutUser } from "../features/auth/authSlice";
 import DocumentUpload from "../components/documents/DocumentUpload";
 import DocumentList from "../components/documents/DocumentList";
-import { Brain, LogOut, Sparkles } from "lucide-react";
+import { Brain, LogOut, Sparkles, Search } from "lucide-react";
 import "./Documents.css";
 
 const DocumentsPage = () => {
     const dispatch = useDispatch();
     const navigate = useNavigate();
-    const { user, isAuthenticated } = useSelector((state) => state.auth);
-
-    useEffect(() => {
-        dispatch(getMe());
-    }, [dispatch]);
+    const { user } = useSelector((state) => state.auth);
 
     const handleLogout = async () => {
         await dispatch(logoutUser());
@@ -52,6 +47,10 @@ const DocumentsPage = () => {
                             <span>{user.name}</span>
                         </div>
                     )}
+                    <Link to="/search" className="btn-search-nav">
+                        <Search />
+                        Semantic Search
+                    </Link>
                     <Link to="/chat" className="btn-chat-nav">
                         <Sparkles />
                         AI Chat

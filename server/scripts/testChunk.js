@@ -1,4 +1,4 @@
-const { chunkText } = require("./src/services/chunkService");
+const { chunkText } = require("../src/services/chunkService");
 
 const text = `
 This is the first paragraph. It contains some information about the Second Brain project.

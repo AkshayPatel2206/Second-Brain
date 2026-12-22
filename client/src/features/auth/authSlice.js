@@ -78,6 +78,7 @@ const authSlice = createSlice({
         user: null,
         isLoading: false,
         isAuthenticated: false,
+        authChecked: false,
         error: null,
     },
     reducers: {
@@ -108,6 +109,7 @@ const authSlice = createSlice({
             .addCase(loginUser.fulfilled, (state, action) => {
                 state.isLoading = false;
                 state.isAuthenticated = true;
+                state.authChecked = true;
                 state.user = action.payload.user;
             })
             .addCase(loginUser.rejected, (state, action) => {
@@ -122,11 +124,13 @@ const authSlice = createSlice({
             .addCase(getMe.fulfilled, (state, action) => {
                 state.isLoading = false;
                 state.isAuthenticated = true;
+                state.authChecked = true;
                 state.user = action.payload.user;
             })
             .addCase(getMe.rejected, (state) => {
                 state.isLoading = false;
                 state.isAuthenticated = false;
+                state.authChecked = true;
                 state.user = null;
             })
 
@@ -134,6 +138,7 @@ const authSlice = createSlice({
             .addCase(logoutUser.fulfilled, (state) => {
                 state.user = null;
                 state.isAuthenticated = false;
+                state.authChecked = true;
             });
     },
 });

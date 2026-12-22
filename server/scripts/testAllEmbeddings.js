@@ -1,7 +1,8 @@
-require("dotenv").config();
+const path = require("path");
+require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 
-const { pool } = require("./src/config/db");
-const { generateEmbedding } = require("./src/services/embeddingService");
+const { pool } = require("../src/config/db");
+const { generateEmbedding } = require("../src/services/embeddingService");
 
 const test = async () => {
     try {
@@ -15,7 +16,7 @@ const test = async () => {
         console.log("Number of chunks to embed:", result.rows.length);
 
         for (const chunk of result.rows) {
-            console.log("Proccessing Chunk...", chunk.id);
+            console.log("Processing Chunk...", chunk.id);
 
             const embedding = await generateEmbedding(chunk.content);
 
@@ -30,17 +31,11 @@ const test = async () => {
         }
 
         console.log("All embeddings generated successfully.");
-
-
-
-
-
-
     } catch (error) {
         console.log("Error:", error);
     } finally {
         await pool.end();
     }
-}
+};
 
 test();

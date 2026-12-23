@@ -146,6 +146,88 @@ const chatSlice = createSlice({
                 created_at: new Date().toISOString(),
             });
         },
+        startAssistantStream: (state, action) => {
+            const { tempId } = action.payload;
+            state.isSendingMessage = true;
+            state.error = null;
+            state.messages.push({
+                id: tempId,
+                role: "assistant",
+                content: "",
+                sources: [],
+                isStreaming: true,
+                created_at: new Date().toISOString(),
+            });
+        },
+        setStreamSources: (state, action) => {
+            const { tempId, sources } = action.payload;
+            const msg = state.messages.find((m) => m.id === tempId);
+            if (msg) {
+                msg.sources = parseSources(sources);
+            }
+        },
+        appendStreamToken: (state, action) => {
+            const { tempId, token } = action.payload;
+            const msg = state.messages.find((m) => m.id === tempId);
+            if (msg) {
+                msg.content += token;
+            }
+        },
+        finishAssistantStream: (state, action) => {
+            const { tempId, conversationId, title, assistantMessage } =
+                action.payload;
+            state.isSendingMessage = false;
+
+            const msgIndex = state.messages.findIndex((m) => m.id === tempId);
+            if (msgIndex !== -1) {
+                const current = state.messages[msgIndex];
+                if (assistantMessage) {
+                    state.messages[msgIndex] = {
+                        ...current,
+                        ...assistantMessage,
+                        sources: parseSources(
+                            assistantMessage.sources ?? current.sources
+                        ),
+                        isStreaming: false,
+                    };
+                } else if (!current.content.trim()) {
+                    // Remove empty placeholder if aborted before any token arrived
+                    state.messages.splice(msgIndex, 1);
+                } else {
+                    current.isStreaming = false;
+                }
+            }
+
+            if (conversationId) {
+                const convIdx = state.conversations.findIndex(
+                    (c) => c.id === conversationId
+                );
+                if (convIdx !== -1) {
+                    const existing = state.conversations[convIdx];
+                    const updated = {
+                        ...existing,
+                        title: title || existing.title,
+                        updated_at: new Date().toISOString(),
+                    };
+                    state.conversations.splice(convIdx, 1);
+                    state.conversations.unshift(updated);
+                }
+            }
+        },
+        failAssistantStream: (state, action) => {
+            const { tempId, error } = action.payload;
+            state.isSendingMessage = false;
+            state.error = error;
+
+            const msgIndex = state.messages.findIndex((m) => m.id === tempId);
+            if (msgIndex !== -1) {
+                if (!state.messages[msgIndex].content.trim()) {
+                    state.messages.splice(msgIndex, 1);
+                } else {
+                    state.messages[msgIndex].isStreaming = false;
+                }
+            }
+        },
     },
     extraReducers: (builder) => {
         builder
@@ -261,6 +343,11 @@ export const {
     setActiveConversation,
     clearChatError,
     addOptimisticUserMessage,
+    startAssistantStream,
+    setStreamSources,
+    appendStreamToken,
+    finishAssistantStream,
+    failAssistantStream,
 } = chatSlice.actions;
 
 export default chatSlice.reducer;

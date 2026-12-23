@@ -1,68 +1,49 @@
+
 const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 
 const { pool } = require("../src/config/db");
-const { generateEmbedding } = require("../src/services/embeddingService");
+const { semanticSearch } = require("../src/services/semanticSearchService");
 
-const semanticSearch = async (question) => {
+const testSemanticSearch = async () => {
     try {
-        // 1. Convert the user's question into a vector
-        const queryEmbedding = await generateEmbedding(question);
+        const question = "What is Blended approach?";
 
         console.log("Question:", question);
-        console.log("Query embedding length:", queryEmbedding.length);
+        console.log("\nRunning Hybrid Search (Vector + Keyword + RRF)...");
 
-        // 2. Find the closest matching document chunks
-        const result = await pool.query(
-            `WITH ranked_chunks AS (
-                SELECT
-                    dc.id,
-                    dc.document_id,
-                    d.title,
-                    dc.chunk_index,
-                    dc.content,
-                    dc.embedding <=> $1::vector AS distance,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY dc.content
-                        ORDER BY dc.embedding <=> $1::vector
-                    ) AS duplicate_rank
-                FROM document_chunks dc
-                JOIN documents d ON d.id = dc.document_id
-                WHERE dc.embedding IS NOT NULL
-            )
-            SELECT
-                id,
-                document_id,
-                title,
-                chunk_index,
-                content,
-                distance,
-                1 - distance AS similarity
-            FROM ranked_chunks
-            WHERE duplicate_rank = 1
-            ORDER BY distance
-            LIMIT 3;`,
-            [JSON.stringify(queryEmbedding)]
-        );
+        const results = await semanticSearch(question, 1, {
+            limit: 6,
+            minSimilarity: 0.35
+        });
 
-        // 3. Display the best matches
         console.log("\nTop matching chunks:");
 
-        result.rows.forEach((row, index) => {
+        if (results.length === 0) {
+            console.log("No matching chunks found.");
+            return;
+        }
+
+        results.forEach((row, index) => {
             console.log(`\nResult ${index + 1}`);
             console.log("Chunk ID:", row.id);
+            console.log("Document:", row.title);
             console.log("Chunk index:", row.chunk_index);
-            console.log("Distance:", Number(row.distance).toFixed(4));
-            console.log("Similarity:", Number(row.similarity).toFixed(4));
+            console.log("Distance:", row.distance !== null
+                ? Number(row.distance).toFixed(4)
+                : "Not available (keyword-only match)");
+            console.log("Similarity:", row.similarity !== null
+                ? Number(row.similarity).toFixed(4)
+                : "Not available (keyword-only match)");
+            console.log("RRF Score:", Number(row.rrf_score).toFixed(6));
             console.log("Content:", row.content.slice(0, 300));
         });
+
     } catch (error) {
-        console.error("Semantic search failed:", error);
+        console.error("Hybrid search failed:", error);
     } finally {
         await pool.end();
     }
 };
 
-semanticSearch(
-    "Explain capacitor charging and RLC transients"
-);
+testSemanticSearch();

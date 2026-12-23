@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS document_chunks (
     content TEXT,
     embedding vector(768),
     created_at TIMESTAMPTZ DEFAULT NOW()
+    tsv tsvector
+    GENERATED ALWAYS AS (
+        to_tsvector('english', coalesce(content, ''))
+    ) STORED
 );
 
 CREATE TABLE IF NOT EXISTS conversations (
@@ -53,3 +57,5 @@ CREATE INDEX IF NOT EXISTS idx_documents_user_id
     ON documents(user_id);
 CREATE INDEX IF NOT EXISTS idx_conversations_user_updated
     ON conversations(user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_document_chunks_tsv
+ON document_chunks USING GIN (tsv);

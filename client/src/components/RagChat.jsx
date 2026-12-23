@@ -2,16 +2,23 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import { useSelector, useDispatch } from "react-redux";
 import { Link, useNavigate } from "react-router-dom";
 import { logoutUser } from "../features/auth/authSlice";
+import { API_BASE_URL } from "../api/axios";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
     fetchConversations,
     fetchConversationById,
     createConversation,
     renameConversation,
     deleteConversation,
-    askQuestion,
     setActiveConversation,
     clearChatError,
     addOptimisticUserMessage,
+    startAssistantStream,
+    setStreamSources,
+    appendStreamToken,
+    finishAssistantStream,
+    failAssistantStream,
 } from "../features/chat/chatSlice";
 
 import {
@@ -36,6 +43,7 @@ import {
     PanelLeft,
     PanelLeftClose,
     Search,
+    Square,
 } from "lucide-react";
 import "./RagChat.css";
 
@@ -66,23 +74,33 @@ function formatRelativeTime(dateString) {
     });
 }
 
-function formatAnswer(text) {
-    if (!text) return "";
+let nextStreamId = 0;
+function createStreamId() {
+    nextStreamId += 1;
+    return `stream-${nextStreamId}`;
+}
 
-    return text
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-        .replace(/`(.*?)`/g, "<code>$1</code>")
-        .replace(
-            /\[(\d+)\]/g,
-            '<strong class="rag-citation-ref">[$1]</strong>'
-        )
-        .replace(/\n{2,}/g, "</p><p>")
-        .replace(/\n/g, "<br>")
-        .replace(/^/, "<p>")
-        .replace(/$/, "</p>");
+function parseSseEvent(rawBlock) {
+    const lines = rawBlock.split("\n");
+    let eventName = "message";
+    const dataLines = [];
+
+    for (const line of lines) {
+        if (line.startsWith("event:")) {
+            eventName = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+            dataLines.push(line.slice(5).trim());
+        }
+    }
+
+    if (dataLines.length === 0) return null;
+
+    const rawData = dataLines.join("\n");
+    try {
+        return { event: eventName, data: JSON.parse(rawData) };
+    } catch {
+        return { event: eventName, data: rawData };
+    }
 }
 
 const RagChat = () => {
@@ -114,6 +132,13 @@ const RagChat = () => {
 
     const messagesEndRef = useRef(null);
     const textareaRef = useRef(null);
+    const abortControllerRef = useRef(null);
+
+    useEffect(() => {
+        return () => {
+            abortControllerRef.current?.abort();
+        };
+    }, []);
 
     // 1. Fetch conversation history on mount
     useEffect(() => {
@@ -239,7 +264,11 @@ const RagChat = () => {
         }
     };
 
-    // Send a message
+    const handleStopStreaming = () => {
+        abortControllerRef.current?.abort();
+    };
+
+    // Send a message with SSE streaming
     const sendMessage = async (questionText) => {
         const text = (questionText || input).trim();
         if (!text || isSendingMessage) return;
@@ -257,16 +286,133 @@ const RagChat = () => {
             }
         }
 
-        // 1. Optimistic UI update
-        dispatch(addOptimisticUserMessage({ content: text }));
+        const tempId = createStreamId();
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
 
-        // 2. Dispatch RAG ask to backend
-        await dispatch(
-            askQuestion({
-                question: text,
-                conversationId: convId,
-            })
-        );
+        // 1. Optimistic user message + empty streaming assistant placeholder
+        dispatch(addOptimisticUserMessage({ content: text }));
+        dispatch(startAssistantStream({ tempId }));
+
+        let receivedDone = false;
+
+        const handleParsedEvent = (parsed) => {
+            if (!parsed) return;
+            if (parsed.event === "sources") {
+                dispatch(
+                    setStreamSources({
+                        tempId,
+                        sources: parsed.data?.sources || [],
+                    })
+                );
+            } else if (parsed.event === "chunk") {
+                const token = parsed.data?.text || "";
+                if (token) {
+                    dispatch(appendStreamToken({ tempId, token }));
+                }
+            } else if (parsed.event === "done") {
+                receivedDone = true;
+                dispatch(
+                    finishAssistantStream({
+                        tempId,
+                        conversationId: convId,
+                        title: parsed.data?.title,
+                        assistantMessage: parsed.data?.assistantMessage,
+                    })
+                );
+            } else if (parsed.event === "error") {
+                throw new Error(
+                    parsed.data?.message || "Failed to generate an answer"
+                );
+            }
+        };
+
+        try {
+            const response = await fetch(`${API_BASE_URL}/rag/ask/stream`, {
+                method: "POST",
+                credentials: "include",
+                headers: {
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    question: text,
+                    conversationId: convId,
+                }),
+                signal: controller.signal,
+            });
+
+            if (!response.ok) {
+                let errMsg = "Failed to generate an answer";
+                try {
+                    const errBody = await response.json();
+                    errMsg = errBody?.message || errMsg;
+                } catch {
+                    // ignore non-JSON error body
+                }
+                throw new Error(errMsg);
+            }
+
+            if (!response.body) {
+                throw new Error("Streaming is not supported by this browser.");
+            }
+
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder("utf-8");
+            let buffer = "";
+
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+
+                buffer += decoder.decode(value, { stream: true });
+                buffer = buffer.replace(/\r\n/g, "\n");
+
+                const blocks = buffer.split("\n\n");
+                buffer = blocks.pop() || "";
+
+                for (const block of blocks) {
+                    if (block.trim()) {
+                        handleParsedEvent(parseSseEvent(block));
+                    }
+                }
+            }
+
+            const remaining = (buffer + decoder.decode()).replace(/\r\n/g, "\n").trim();
+            if (remaining) {
+                handleParsedEvent(parseSseEvent(remaining));
+            }
+
+            if (!receivedDone) {
+                dispatch(
+                    finishAssistantStream({
+                        tempId,
+                        conversationId: convId,
+                    })
+                );
+            }
+        } catch (err) {
+            if (err.name === "AbortError") {
+                dispatch(
+                    finishAssistantStream({
+                        tempId,
+                        conversationId: convId,
+                    })
+                );
+            } else {
+                dispatch(
+                    failAssistantStream({
+                        tempId,
+                        error:
+                            err.message ||
+                            "Failed to get an answer. Please try again.",
+                    })
+                );
+            }
+        } finally {
+            if (abortControllerRef.current === controller) {
+                abortControllerRef.current = null;
+            }
+        }
     };
 
     const handleSubmit = (e) => {
@@ -570,6 +716,10 @@ const RagChat = () => {
                     {/* Messages List */}
                     <div className="rag-messages">
                         {messages.map((msg) => {
+                            if (msg.isStreaming && !msg.content) {
+                                return null;
+                            }
+
                             const isUser = msg.role === "user";
                             const msgKey = msg.id || `${msg.role}-${msg.created_at}`;
 
@@ -591,15 +741,26 @@ const RagChat = () => {
 
                                     {/* Bubble */}
                                     <div className="rag-bubble">
-                                        <div
-                                            className="rag-bubble-body"
-                                            dangerouslySetInnerHTML={{
-                                                __html: formatAnswer(msg.content),
-                                            }}
-                                        />
+                                        <div className="rag-bubble-body">
+                                            {isUser ? (
+                                                <p className="rag-user-text">{msg.content}</p>
+                                            ) : (
+                                                <>
+                                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                                                        {msg.content}
+                                                    </ReactMarkdown>
+                                                    {msg.isStreaming && (
+                                                        <span
+                                                            className="rag-stream-cursor"
+                                                            aria-hidden="true"
+                                                        />
+                                                    )}
+                                                </>
+                                            )}
+                                        </div>
 
                                         {/* Assistant message action bar */}
-                                        {!isUser && (
+                                        {!isUser && !msg.isStreaming && (
                                             <div className="rag-message-actions">
                                                 <button
                                                     className="rag-msg-action-btn"
@@ -681,24 +842,25 @@ const RagChat = () => {
                             );
                         })}
 
-                        {/* Typing / Generating indicator */}
-                        {isSendingMessage && (
-                            <div className="rag-message assistant">
-                                <div className="rag-avatar ai">
-                                    <Sparkles size={18} />
-                                </div>
-                                <div className="rag-bubble rag-typing-bubble">
-                                    <div className="rag-typing-dots">
-                                        <span></span>
-                                        <span></span>
-                                        <span></span>
+                        {/* Typing / Searching indicator (until first token arrives) */}
+                        {isSendingMessage &&
+                            messages.some((m) => m.isStreaming && !m.content) && (
+                                <div className="rag-message assistant">
+                                    <div className="rag-avatar ai">
+                                        <Sparkles size={18} />
                                     </div>
-                                    <span className="rag-typing-text">
-                                        Searching documents & generating answer...
-                                    </span>
+                                    <div className="rag-bubble rag-typing-bubble">
+                                        <div className="rag-typing-dots">
+                                            <span></span>
+                                            <span></span>
+                                            <span></span>
+                                        </div>
+                                        <span className="rag-typing-text">
+                                            Searching documents &amp; generating answer...
+                                        </span>
+                                    </div>
                                 </div>
-                            </div>
-                        )}
+                            )}
 
                         {/* Error Alert */}
                         {chatError && (
@@ -732,15 +894,27 @@ const RagChat = () => {
                                 placeholder="Ask a question about your documents... (Shift+Enter for new line)"
                                 disabled={isSendingMessage}
                             />
-                            <button
-                                type="submit"
-                                className="rag-send-btn"
-                                disabled={isSendingMessage || !input.trim()}
-                                aria-label="Send message"
-                                title="Send question"
-                            >
-                                <Send size={18} />
-                            </button>
+                            {isSendingMessage ? (
+                                <button
+                                    type="button"
+                                    className="rag-stop-btn"
+                                    onClick={handleStopStreaming}
+                                    aria-label="Stop generating"
+                                    title="Stop generating"
+                                >
+                                    <Square size={16} fill="currentColor" />
+                                </button>
+                            ) : (
+                                <button
+                                    type="submit"
+                                    className="rag-send-btn"
+                                    disabled={!input.trim()}
+                                    aria-label="Send message"
+                                    title="Send question"
+                                >
+                                    <Send size={18} />
+                                </button>
+                            )}
                         </form>
                         <p className="rag-input-hint">
                             Answers are grounded in your uploaded documents with cited references

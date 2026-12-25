@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useSelector, useDispatch } from "react-redux";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { logoutUser } from "../features/auth/authSlice";
 import { API_BASE_URL } from "../api/axios";
 import ReactMarkdown from "react-markdown";
@@ -20,6 +20,7 @@ import {
     finishAssistantStream,
     failAssistantStream,
 } from "../features/chat/chatSlice";
+import { fetchDocuments } from "../features/documents/documentSlice";
 
 import {
     Sparkles,
@@ -44,6 +45,8 @@ import {
     PanelLeftClose,
     Search,
     Square,
+    Filter,
+    Folder,
 } from "lucide-react";
 import "./RagChat.css";
 
@@ -106,9 +109,15 @@ function parseSseEvent(rawBlock) {
 const RagChat = () => {
     const dispatch = useDispatch();
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const docIdParam = searchParams.get("docId");
 
     // Redux auth state
     const { user } = useSelector((state) => state.auth);
+
+    const { documents, loading: documentsLoading } = useSelector(
+        (state) => state.documents
+    );
 
     // Redux chat state
     const {
@@ -129,16 +138,104 @@ const RagChat = () => {
     const [editTitle, setEditTitle] = useState("");
     const [copiedMsgId, setCopiedMsgId] = useState(null);
     const [expandedSources, setExpandedSources] = useState({});
+    const [selectedCollection, setSelectedCollection] = useState("");
+    const [customDocumentIds, setCustomDocumentIds] = useState(null);
+    const [isScopeOpen, setIsScopeOpen] = useState(false);
 
     const messagesEndRef = useRef(null);
     const textareaRef = useRef(null);
     const abortControllerRef = useRef(null);
+    const scopePickerRef = useRef(null);
 
     useEffect(() => {
         return () => {
             abortControllerRef.current?.abort();
         };
     }, []);
+
+    useEffect(() => {
+        dispatch(fetchDocuments());
+    }, [dispatch]);
+
+    const selectedDocumentIds = useMemo(() => {
+        if (customDocumentIds !== null) return customDocumentIds;
+        if (!docIdParam || documents.length === 0) return [];
+        const matched = documents.find(
+            (d) => String(d.id) === String(docIdParam)
+        );
+        return matched ? [matched.id] : [];
+    }, [customDocumentIds, docIdParam, documents]);
+
+    // Close scope popover when clicking outside
+    useEffect(() => {
+        if (!isScopeOpen) return;
+        const handleClickOutside = (e) => {
+            if (
+                scopePickerRef.current &&
+                !scopePickerRef.current.contains(e.target)
+            ) {
+                setIsScopeOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", handleClickOutside);
+        return () => document.removeEventListener("mousedown", handleClickOutside);
+    }, [isScopeOpen]);
+
+    const collections = useMemo(() => {
+        return [
+            ...new Set(
+                documents
+                    .map((document) => document.collection)
+                    .filter(Boolean)
+            ),
+        ];
+    }, [documents]);
+
+    const visibleScopeDocuments = useMemo(() => {
+        if (!selectedCollection) return documents;
+        return documents.filter((d) => d.collection === selectedCollection);
+    }, [documents, selectedCollection]);
+
+    const scopeLabel = useMemo(() => {
+        if (selectedDocumentIds.length === 1) {
+            const doc = documents.find((d) => d.id === selectedDocumentIds[0]);
+            return doc?.title || doc?.filename || "1 document";
+        }
+        if (selectedDocumentIds.length > 1) {
+            return `${selectedDocumentIds.length} documents`;
+        }
+        if (selectedCollection) {
+            return `Collection: ${selectedCollection}`;
+        }
+        return "All Documents";
+    }, [selectedDocumentIds, selectedCollection, documents]);
+
+    const hasActiveScope =
+        Boolean(selectedCollection) || selectedDocumentIds.length > 0;
+
+    const handleSelectCollection = (col) => {
+        setSelectedCollection(col);
+        if (col) {
+            const allowedIds = new Set(
+                documents.filter((d) => d.collection === col).map((d) => d.id)
+            );
+            setCustomDocumentIds(
+                selectedDocumentIds.filter((id) => allowedIds.has(id))
+            );
+        }
+    };
+
+    const handleToggleDocument = (docId) => {
+        const next = selectedDocumentIds.includes(docId)
+            ? selectedDocumentIds.filter((id) => id !== docId)
+            : [...selectedDocumentIds, docId];
+        setCustomDocumentIds(next);
+    };
+
+    const handleClearScope = () => {
+        setSelectedCollection("");
+        setCustomDocumentIds([]);
+    };
 
     // 1. Fetch conversation history on mount
     useEffect(() => {
@@ -337,6 +434,11 @@ const RagChat = () => {
                 body: JSON.stringify({
                     question: text,
                     conversationId: convId,
+                    documentIds:
+                        selectedDocumentIds.length > 0
+                            ? selectedDocumentIds
+                            : null,
+                    collection: selectedCollection || null,
                 }),
                 signal: controller.signal,
             });
@@ -809,9 +911,13 @@ const RagChat = () => {
                                                                     <span className="rag-source-title" title={src.title}>
                                                                         {src.title}
                                                                     </span>
-                                                                    {src.similarity && (
+                                                                    {src.similarity != null ? (
                                                                         <span className="rag-source-similarity">
                                                                             {(src.similarity * 100).toFixed(1)}% match
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span className="rag-source-similarity keyword">
+                                                                            Keyword match
                                                                         </span>
                                                                     )}
                                                                     <button
@@ -884,6 +990,138 @@ const RagChat = () => {
                 {/* Fixed Bottom Input Bar */}
                 <div className="rag-input-wrapper">
                     <div className="rag-input-inner">
+                        {/* Scope Selector Bar */}
+                        <div className="rag-scope-bar" ref={scopePickerRef}>
+                            <button
+                                type="button"
+                                className={`rag-scope-trigger ${hasActiveScope ? "active" : ""}`}
+                                onClick={() => setIsScopeOpen((prev) => !prev)}
+                                disabled={isSendingMessage}
+                            >
+                                <Filter size={13} />
+                                <span className="rag-scope-label" title={scopeLabel}>
+                                    Scope: {scopeLabel}
+                                </span>
+                                {isScopeOpen ? (
+                                    <ChevronUp size={13} />
+                                ) : (
+                                    <ChevronDown size={13} />
+                                )}
+                            </button>
+
+                            {hasActiveScope && (
+                                <button
+                                    type="button"
+                                    className="rag-scope-clear-btn"
+                                    onClick={handleClearScope}
+                                    disabled={isSendingMessage}
+                                    title="Reset to all documents"
+                                >
+                                    <X size={12} />
+                                    <span>Clear</span>
+                                </button>
+                            )}
+
+                            {isScopeOpen && (
+                                <div className="rag-scope-popover">
+                                    <div className="rag-scope-popover-header">
+                                        <span>Filter Knowledge Scope</span>
+                                        {hasActiveScope && (
+                                            <button
+                                                type="button"
+                                                className="rag-scope-reset-link"
+                                                onClick={handleClearScope}
+                                            >
+                                                Reset all
+                                            </button>
+                                        )}
+                                    </div>
+
+                                    {/* Collections */}
+                                    {collections.length > 0 && (
+                                        <div className="rag-scope-section">
+                                            <div className="rag-scope-section-title">
+                                                <Folder size={12} />
+                                                <span>Collection</span>
+                                            </div>
+                                            <div className="rag-scope-collections">
+                                                <button
+                                                    type="button"
+                                                    className={`rag-scope-chip ${!selectedCollection ? "selected" : ""}`}
+                                                    onClick={() => handleSelectCollection("")}
+                                                >
+                                                    All
+                                                </button>
+                                                {collections.map((col) => (
+                                                    <button
+                                                        key={col}
+                                                        type="button"
+                                                        className={`rag-scope-chip ${selectedCollection === col ? "selected" : ""}`}
+                                                        onClick={() =>
+                                                            handleSelectCollection(
+                                                                selectedCollection === col ? "" : col
+                                                            )
+                                                        }
+                                                    >
+                                                        {col}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Documents */}
+                                    <div className="rag-scope-section">
+                                        <div className="rag-scope-section-title">
+                                            <FileText size={12} />
+                                            <span>
+                                                Specific Documents ({selectedDocumentIds.length} selected)
+                                            </span>
+                                        </div>
+
+                                        {documentsLoading && documents.length === 0 ? (
+                                            <div className="rag-scope-empty">
+                                                Loading documents...
+                                            </div>
+                                        ) : visibleScopeDocuments.length === 0 ? (
+                                            <div className="rag-scope-empty">
+                                                No documents available in this scope.
+                                            </div>
+                                        ) : (
+                                            <div className="rag-scope-doc-list">
+                                                {visibleScopeDocuments.map((doc) => {
+                                                    const checked = selectedDocumentIds.includes(doc.id);
+                                                    return (
+                                                        <label
+                                                            key={doc.id}
+                                                            className={`rag-scope-doc-item ${checked ? "checked" : ""}`}
+                                                        >
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={checked}
+                                                                onChange={() => handleToggleDocument(doc.id)}
+                                                            />
+                                                            <span
+                                                                className="rag-scope-doc-name"
+                                                                title={doc.title || doc.filename}
+                                                            >
+                                                                {doc.title || doc.filename}
+                                                            </span>
+                                                            {doc.collection && (
+                                                                <span className="rag-scope-doc-col">
+                                                                    {doc.collection}
+                                                                </span>
+                                                            )}
+                                                        </label>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
                         <form className="rag-input-form" onSubmit={handleSubmit}>
                             <textarea
                                 ref={textareaRef}

@@ -6,7 +6,12 @@ const { pool } = require("../config/db");
 
 const answerQuestion = async (req, res) => {
     try {
-        const { question, conversationId } = req.body;
+        const {
+            question,
+            conversationId,
+            documentIds,
+            collection
+        } = req.body;
 
         if (!question || typeof question !== "string" || !question.trim()) {
             return res.status(400).json({
@@ -65,7 +70,11 @@ const answerQuestion = async (req, res) => {
         const result = await generateAnswer(
             trimmedQuestion,
             userId,
-            history
+            history,
+            {
+                documentIds,
+                collection,
+            }
         );
 
         // 4. Save assistant's answer and sources
@@ -129,7 +138,12 @@ const answerQuestion = async (req, res) => {
 
 const streamQuestion = async (req, res) => {
     try {
-        const { question, conversationId } = req.body;
+        const {
+            question,
+            conversationId,
+            documentIds,
+            collection
+        } = req.body;
 
         // 1. Validate question
         if (!question || typeof question !== "string" || !question.trim()) {
@@ -235,6 +249,10 @@ const streamQuestion = async (req, res) => {
                 },
 
                 shouldAbort: () => clientClosed,
+            },
+            {
+                documentIds,
+                collection,
             }
         );
 

@@ -6,6 +6,13 @@ const semanticSearch = async (question, userId, options = {}) => {
     const limit = options.limit || 6;
     const minSimilarity = options.minSimilarity ?? 0.35;
 
+    const documentIds =
+        Array.isArray(options.documentIds) && options.documentIds.length > 0
+            ? options.documentIds
+            : null;
+
+    const collection = options.collection?.trim() || null;
+
     const queryEmbedding = await generateEmbedding(question);
 
     const result = await pool.query(
@@ -25,6 +32,8 @@ const semanticSearch = async (question, userId, options = {}) => {
             WHERE dc.embedding IS NOT NULL
               AND d.user_id = $2
               AND 1 - (dc.embedding <=> $1::vector) >= $4
+              AND ($6::uuid[] IS NULL OR d.id = ANY($6))
+              AND ($7::text IS NULL OR d.collection = $7)
             ORDER BY dc.embedding <=> $1::vector
             LIMIT 15
         ),
@@ -47,6 +56,8 @@ const semanticSearch = async (question, userId, options = {}) => {
             JOIN documents d ON d.id = dc.document_id
             WHERE dc.tsv @@ plainto_tsquery('english', $3)
               AND d.user_id = $2
+               AND ($6::uuid[] IS NULL OR d.id = ANY($6))
+                AND ($7::text IS NULL OR d.collection = $7)
             ORDER BY
                 ts_rank_cd(
                     dc.tsv,
@@ -105,7 +116,9 @@ const semanticSearch = async (question, userId, options = {}) => {
             userId,
             question,
             minSimilarity,
-            limit
+            limit,
+            documentIds,
+            collection
         ]
     );
 

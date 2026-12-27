@@ -2,7 +2,11 @@ const { semanticSearch } = require("../services/semanticSearchService");
 
 const searchDocuments = async (req, res) => {
     try {
-        const { question } = req.body;
+        const {
+            question,
+            documentIds,
+            collection
+        } = req.body;
 
         if (!question || !question.trim()) {
             return res.status(400).json({
@@ -13,9 +17,15 @@ const searchDocuments = async (req, res) => {
 
         console.log("Authenticated user:", req.user);
         console.log("User ID:", req.user.id);
+
         const results = await semanticSearch(
             question.trim(),
-            req.user.id
+            req.user.id,
+            {
+                limit: 6,
+                documentIds,
+                collection,
+            }
         );
 
         return res.status(200).json({

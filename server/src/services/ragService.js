@@ -56,7 +56,13 @@ Standalone Search Query:
 };
 
 
-const streamAnswer = async (question, userId, history = [], callbacks = {}) => {
+const streamAnswer = async (
+    question,
+    userId,
+    history = [],
+    callbacks = {},
+    options = {}
+) => {
 
     // Step 1: Rewrite question using conversation history
     const standaloneQuery = await rewriteQueryWithHistory(
@@ -68,7 +74,12 @@ const streamAnswer = async (question, userId, history = [], callbacks = {}) => {
     const chunks = await semanticSearch(
         standaloneQuery,
         userId,
-        { limit: 6 }
+        {
+            limit: 6,
+            documentIds: options.documentIds,
+            collection: options.collection,
+        },
+
     );
 
     // Step 3: Format sources
@@ -162,7 +173,7 @@ ${question}
 
 
 // 2. Generate final answer
-const generateAnswer = async (question, userId, history = []) => {
+const generateAnswer = async (question, userId, history = [], options = {}) => {
 
     // Step 1: Rewrite the question using history
     const standaloneQuery = await rewriteQueryWithHistory(
@@ -174,7 +185,11 @@ const generateAnswer = async (question, userId, history = []) => {
     const chunks = await semanticSearch(
         standaloneQuery,
         userId,
-        { limit: 6 }
+        {
+            limit: 6,
+            documentIds: options.documentIds,
+            collection: options.collection,
+        }
     );
 
     if (!chunks.length) {

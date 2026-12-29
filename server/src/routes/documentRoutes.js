@@ -3,6 +3,7 @@ const upload = require("../middleware/uploadMiddleware");
 const {
     uploadDocument,
     getDocuments,
+    getDocumentDetails,
     getDocumentById,
     deleteDocument,
     searchDocument,
@@ -22,6 +23,7 @@ router.post(
 router.post("/note", protect, createNote);
 router.get("/", protect, getDocuments);
 router.get("/search", protect, searchDocument);
+router.get("/:id/details", protect, getDocumentDetails);
 router.get("/:id", protect, getDocumentById);
 router.patch("/:id", protect, updateDocument);
 router.delete("/:id", protect, deleteDocument);

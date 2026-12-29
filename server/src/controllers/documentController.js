@@ -163,6 +163,51 @@ const getDocuments = async (req, res) => {
     }
 }
 
+
+const getDocumentDetails = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const userId = req.user.id;
+
+        const result = await pool.query(
+            `SELECT
+                id,
+                title,
+                filename,
+                file_type,
+                file_size,
+                collection,
+                source_type,
+                content,
+                status,
+                created_at
+             FROM documents
+             WHERE id = $1 AND user_id = $2`,
+            [id, userId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "Document not found",
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            document: result.rows[0],
+        });
+
+    } catch (error) {
+        console.error("Get document details error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to retrieve document details",
+        });
+    }
+};
+
 const getDocumentById = async (req, res) => {
     try {
         const { id } = req.params;
@@ -557,9 +602,11 @@ const updateDocument = async (req, res) => {
     }
 };
 
+
 module.exports = {
     uploadDocument,
     getDocuments,
+    getDocumentDetails,
     getDocumentById,
     deleteDocument,
     searchDocument,

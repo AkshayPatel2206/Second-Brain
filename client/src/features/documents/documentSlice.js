@@ -4,6 +4,7 @@ import axiosInstance from "../../api/axios";
 const initialState = {
   documents: [],
   loading: false,
+  savingNote: false,
   error: null,
 };
 
@@ -23,10 +24,17 @@ export const fetchDocuments = createAsyncThunk(
 
 export const uploadDocument = createAsyncThunk(
   "documents/uploadDocument",
-  async (file, { rejectWithValue }) => {
+  async (payload, { rejectWithValue }) => {
     try {
+      const file = payload instanceof File ? payload : payload.file;
+      const collection =
+        payload instanceof File ? undefined : payload.collection;
+
       const formData = new FormData();
       formData.append("document", file);
+      if (collection && collection.trim()) {
+        formData.append("collection", collection.trim());
+      }
 
       const { data } = await axiosInstance.post(
         "/documents/upload",
@@ -37,6 +45,42 @@ export const uploadDocument = createAsyncThunk(
     } catch (error) {
       return rejectWithValue(
         error.response?.data?.message || "Failed to upload document"
+      );
+    }
+  }
+);
+
+export const createNote = createAsyncThunk(
+  "documents/createNote",
+  async ({ title, content, collection }, { rejectWithValue }) => {
+    try {
+      const { data } = await axiosInstance.post("/documents/note", {
+        title,
+        content,
+        collection,
+      });
+      return data.document;
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data?.message || "Failed to create note"
+      );
+    }
+  }
+);
+
+export const updateDocument = createAsyncThunk(
+  "documents/updateDocument",
+  async ({ id, title, collection, content }, { rejectWithValue }) => {
+    try {
+      const { data } = await axiosInstance.patch(`/documents/${id}`, {
+        title,
+        collection,
+        ...(content !== undefined ? { content } : {}),
+      });
+      return data.document;
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data?.message || "Failed to update document"
       );
     }
   }
@@ -62,7 +106,7 @@ export const searchDocuments = createAsyncThunk(
   async (query, { rejectWithValue }) => {
     try {
       const { data } = await axiosInstance.get(
-        `/documents/search?q=${query}`
+        `/documents/search?q=${encodeURIComponent(query)}`
       );
 
       return data.documents;
@@ -108,6 +152,34 @@ const documentSlice = createSlice({
         state.loading = false;
         state.error = action.payload;
       })
+      .addCase(createNote.pending, (state) => {
+        state.savingNote = true;
+        state.error = null;
+      })
+      .addCase(createNote.fulfilled, (state, action) => {
+        state.savingNote = false;
+        state.documents.unshift(action.payload);
+      })
+      .addCase(createNote.rejected, (state, action) => {
+        state.savingNote = false;
+        state.error = action.payload;
+      })
+      .addCase(updateDocument.pending, (state) => {
+        state.savingNote = true;
+        state.error = null;
+      })
+      .addCase(updateDocument.fulfilled, (state, action) => {
+        state.savingNote = false;
+        const updated = action.payload;
+        const index = state.documents.findIndex((d) => d.id === updated.id);
+        if (index !== -1) {
+          state.documents[index] = updated;
+        }
+      })
+      .addCase(updateDocument.rejected, (state, action) => {
+        state.savingNote = false;
+        state.error = action.payload;
+      })
       .addCase(deleteDocument.pending, (state) => {
         state.loading = true;
         state.error = null;
@@ -134,8 +206,8 @@ const documentSlice = createSlice({
       .addCase(searchDocuments.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
-      })
-  }
+      });
+  },
 });
 
 export const { clearDocumentError } = documentSlice.actions;

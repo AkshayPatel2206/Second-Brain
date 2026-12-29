@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { useNavigate } from "react-router-dom";
+import DocumentPreviewModal from "./DocumentPreviewModal";
 import {
     fetchDocuments,
     deleteDocument,
@@ -13,27 +15,52 @@ import {
     HardDrive,
     Tag,
     FolderOpen,
+    Folder,
     AlertCircle,
-    ExternalLink,
+    Pencil,
+    StickyNote,
+    Eye,
+    Sparkles,
 } from "lucide-react";
-import { API_BASE_URL } from "../../api/axios";
 
-const DocumentList = () => {
+const DocumentList = ({ onEditDocument }) => {
     const dispatch = useDispatch();
+    const navigate = useNavigate();
     const { documents, loading, error } = useSelector(
         (state) => state.documents
     );
     const [search, setSearch] = useState("");
+    const [selectedCollection, setSelectedCollection] = useState("All");
+    const [previewDocumentId, setPreviewDocumentId] = useState(null);
 
     useEffect(() => {
         dispatch(fetchDocuments());
     }, [dispatch]);
 
+    const collections = useMemo(() => {
+        const unique = [
+            ...new Set(
+                documents.map((doc) => doc.collection || "General").filter(Boolean)
+            ),
+        ];
+        return ["All", ...unique];
+    }, [documents]);
+
+    const activeCollection = collections.includes(selectedCollection)
+        ? selectedCollection
+        : "All";
+
+    const filteredDocuments = useMemo(() => {
+        if (activeCollection === "All") return documents;
+        return documents.filter(
+            (doc) => (doc.collection || "General") === activeCollection
+        );
+    }, [documents, activeCollection]);
+
     const handleSearch = (e) => {
         const value = e.target.value;
         setSearch(value);
 
-        // Debounced-style: search on type, or fetch all if empty
         if (value.trim() === "") {
             dispatch(fetchDocuments());
         } else {
@@ -46,10 +73,11 @@ const DocumentList = () => {
     };
 
     const handleViewDocument = (id) => {
-        window.open(`${API_BASE_URL}/documents/${id}`, "_blank", "noopener,noreferrer");
+        setPreviewDocumentId(id);
     };
 
     const getFileTypeLabel = (doc) => {
+        if (doc.source_type === "note") return "NOTE";
         if (doc.filename && doc.filename.includes(".")) {
             return doc.filename.split(".").pop().toUpperCase();
         }
@@ -69,17 +97,20 @@ const DocumentList = () => {
         return `${(bytes / 1048576).toFixed(1)} MB`;
     };
 
-    const getFileTypeClass = (type) => {
+    const getFileTypeClass = (doc) => {
+        if (doc.source_type === "note") return "note";
+        const type = doc.file_type;
         if (!type) return "default";
         const t = type.toLowerCase();
         if (t.includes("pdf")) return "pdf";
-        if (t.includes("text") || t.includes("txt")) return "txt";
+        if (t.includes("text") || t.includes("txt") || t.includes("markdown")) return "txt";
         if (t.includes("doc") || t.includes("word")) return "docx";
         return "default";
     };
 
-    const getFileIcon = (type) => {
-        const cls = getFileTypeClass(type);
+    const getFileIcon = (doc) => {
+        if (doc.source_type === "note") return <StickyNote />;
+        const cls = getFileTypeClass(doc);
         if (cls === "pdf" || cls === "txt" || cls === "docx") return <FileText />;
         return <File />;
     };
@@ -141,29 +172,50 @@ const DocumentList = () => {
                     <Search className="docs-search-icon" />
                     <input
                         type="text"
-                        placeholder="Search documents..."
+                        placeholder="Search documents and notes..."
                         value={search}
                         onChange={handleSearch}
                     />
                 </div>
                 <div className="docs-count">
-                    <span>{documents.length}</span>{" "}
-                    {documents.length === 1 ? "document" : "documents"}
+                    <span>{filteredDocuments.length}</span>{" "}
+                    {filteredDocuments.length === 1 ? "item" : "items"}
                 </div>
             </div>
 
+            {/* Collection Filter Chips */}
+            {collections.length > 1 && (
+                <div className="docs-collection-filters">
+                    {collections.map((col) => (
+                        <button
+                            key={col}
+                            type="button"
+                            className={`collection-chip ${activeCollection === col ? "active" : ""}`}
+                            onClick={() => setSelectedCollection(col)}
+                        >
+                            {col !== "All" && <Folder size={13} />}
+                            <span>{col}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
+
             {/* Document grid or empty */}
-            {documents.length === 0 ? (
+            {filteredDocuments.length === 0 ? (
                 <div className="docs-empty">
                     <div className="docs-empty-icon">
                         <FolderOpen />
                     </div>
-                    <h3>No documents yet</h3>
-                    <p>Upload a file above to get started</p>
+                    <h3>
+                        {activeCollection === "All"
+                            ? "No documents yet"
+                            : `No items in "${activeCollection}"`}
+                    </h3>
+                    <p>Upload a file or create a quick note above to get started</p>
                 </div>
             ) : (
                 <div className="docs-grid">
-                    {documents.map((doc, index) => (
+                    {filteredDocuments.map((doc, index) => (
                         <div
                             className="doc-card"
                             key={doc.id}
@@ -171,17 +223,37 @@ const DocumentList = () => {
                         >
                             <div className="doc-card-header">
                                 <div
-                                    className={`doc-card-icon ${getFileTypeClass(doc.file_type)}`}
+                                    className={`doc-card-icon ${getFileTypeClass(doc)}`}
                                 >
-                                    {getFileIcon(doc.file_type)}
+                                    {getFileIcon(doc)}
                                 </div>
                                 <div className="doc-card-actions">
                                     <button
+                                        className="btn-ask-ai"
+                                        onClick={() => navigate(`/chat?docId=${doc.id}`)}
+                                        title="Ask AI about this document"
+                                    >
+                                        <Sparkles />
+                                    </button>
+                                    {onEditDocument && (
+                                        <button
+                                            className="btn-edit"
+                                            onClick={() => onEditDocument(doc)}
+                                            title={
+                                                doc.source_type === "note"
+                                                    ? "Edit note"
+                                                    : "Edit title & collection"
+                                            }
+                                        >
+                                            <Pencil />
+                                        </button>
+                                    )}
+                                    <button
                                         className="btn-view"
                                         onClick={() => handleViewDocument(doc.id)}
-                                        title="View document"
+                                        title="Preview document"
                                     >
-                                        <ExternalLink />
+                                        <Eye />
                                     </button>
                                     <button
                                         className="btn-delete"
@@ -205,6 +277,12 @@ const DocumentList = () => {
                                         {getFileTypeLabel(doc)}
                                     </span>
                                 )}
+                                {doc.collection && (
+                                    <span className="doc-meta-tag doc-collection-tag">
+                                        <Folder />
+                                        {doc.collection}
+                                    </span>
+                                )}
                                 <span className="doc-meta-tag">
                                     <HardDrive />
                                     {formatSize(doc.file_size)}
@@ -221,6 +299,13 @@ const DocumentList = () => {
                         </div>
                     ))}
                 </div>
+            )}
+
+            {previewDocumentId && (
+                <DocumentPreviewModal
+                    documentId={previewDocumentId}
+                    onClose={() => setPreviewDocumentId(null)}
+                />
             )}
         </div>
     );

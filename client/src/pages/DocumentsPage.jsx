@@ -1,19 +1,46 @@
+import { useState, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate, Link } from "react-router-dom";
 import { logoutUser } from "../features/auth/authSlice";
 import DocumentUpload from "../components/documents/DocumentUpload";
 import DocumentList from "../components/documents/DocumentList";
-import { Brain, LogOut, Sparkles, Search } from "lucide-react";
+import NoteEditorModal from "../components/documents/NoteEditorModal";
+import { Brain, LogOut, Sparkles, Search, Plus } from "lucide-react";
 import "./Documents.css";
 
 const DocumentsPage = () => {
     const dispatch = useDispatch();
     const navigate = useNavigate();
     const { user } = useSelector((state) => state.auth);
+    const { documents } = useSelector((state) => state.documents);
+
+    const [isNoteModalOpen, setIsNoteModalOpen] = useState(false);
+    const [editingDoc, setEditingDoc] = useState(null);
+
+    const existingCollections = useMemo(() => {
+        return [
+            ...new Set(documents.map((d) => d.collection).filter(Boolean)),
+        ];
+    }, [documents]);
 
     const handleLogout = async () => {
         await dispatch(logoutUser());
         navigate("/login");
+    };
+
+    const handleOpenNewNote = () => {
+        setEditingDoc(null);
+        setIsNoteModalOpen(true);
+    };
+
+    const handleEditDocument = (doc) => {
+        setEditingDoc(doc);
+        setIsNoteModalOpen(true);
+    };
+
+    const handleCloseModal = () => {
+        setIsNoteModalOpen(false);
+        setEditingDoc(null);
     };
 
     // Get initials for avatar
@@ -64,16 +91,34 @@ const DocumentsPage = () => {
 
             {/* Content */}
             <main className="docs-content">
-                <div className="docs-header">
-                    <h1>My Documents</h1>
-                    <p>
-                        Upload, search, and manage your knowledge base
-                    </p>
+                <div className="docs-header docs-header-row">
+                    <div>
+                        <h1>My Documents</h1>
+                        <p>
+                            Upload files, write Markdown notes, and organize your knowledge base
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        className="btn-new-note"
+                        onClick={handleOpenNewNote}
+                    >
+                        <Plus />
+                        New Note
+                    </button>
                 </div>
 
                 <DocumentUpload />
-                <DocumentList />
+                <DocumentList onEditDocument={handleEditDocument} />
             </main>
+
+            {isNoteModalOpen && (
+                <NoteEditorModal
+                    initialDoc={editingDoc}
+                    existingCollections={existingCollections}
+                    onClose={handleCloseModal}
+                />
+            )}
         </div>
     );
 };

@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { uploadDocument, fetchDocuments } from "../../features/documents/documentSlice";
 import {
@@ -7,16 +7,27 @@ import {
     X,
     CheckCircle,
     AlertCircle,
+    Folder,
 } from "lucide-react";
 
 const DocumentUpload = () => {
     const dispatch = useDispatch();
-    const { loading } = useSelector((state) => state.documents);
+    const { loading, documents } = useSelector((state) => state.documents);
     const fileInputRef = useRef(null);
 
     const [file, setFile] = useState(null);
+    const [collection, setCollection] = useState("General");
     const [message, setMessage] = useState({ text: "", type: "" });
     const [dragOver, setDragOver] = useState(false);
+
+    const collectionSuggestions = useMemo(() => {
+        return [
+            ...new Set([
+                "General",
+                ...documents.map((d) => d.collection).filter(Boolean),
+            ]),
+        ];
+    }, [documents]);
 
     const handleFileChange = (e) => {
         const selected = e.target.files[0];
@@ -52,7 +63,12 @@ const DocumentUpload = () => {
         }
 
         try {
-            await dispatch(uploadDocument(file)).unwrap();
+            await dispatch(
+                uploadDocument({
+                    file,
+                    collection: collection.trim() || "General",
+                })
+            ).unwrap();
             setMessage({
                 text: "Document uploaded successfully!",
                 type: "success",
@@ -100,7 +116,7 @@ const DocumentUpload = () => {
                         Drop your file here, or{" "}
                         <span className="browse-link">browse</span>
                     </h3>
-                    <p>Supports PDF, TXT,MD, and DOCX files</p>
+                    <p>Supports PDF, TXT, MD, and DOCX files</p>
                 </div>
 
                 {/* Selected file */}
@@ -120,6 +136,22 @@ const DocumentUpload = () => {
                             </div>
                         </div>
                         <div className="upload-actions">
+                            <div className="upload-collection-field">
+                                <Folder size={14} />
+                                <input
+                                    type="text"
+                                    list="upload-collections-list"
+                                    value={collection}
+                                    onChange={(e) => setCollection(e.target.value)}
+                                    placeholder="Collection"
+                                    aria-label="Collection"
+                                />
+                                <datalist id="upload-collections-list">
+                                    {collectionSuggestions.map((col) => (
+                                        <option key={col} value={col} />
+                                    ))}
+                                </datalist>
+                            </div>
                             <button
                                 type="submit"
                                 className="btn-upload"

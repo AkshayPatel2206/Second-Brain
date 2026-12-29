@@ -5,6 +5,7 @@ import { logoutUser } from "../features/auth/authSlice";
 import { API_BASE_URL } from "../api/axios";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import DocumentPreviewModal from "./documents/DocumentPreviewModal";
 import {
     fetchConversations,
     fetchConversationById,
@@ -47,6 +48,9 @@ import {
     Square,
     Filter,
     Folder,
+    BookMarked,
+    GraduationCap,
+    Layers,
 } from "lucide-react";
 import "./RagChat.css";
 
@@ -55,6 +59,29 @@ const SUGGESTION_PROMPTS = [
     { icon: <Lightbulb />, text: "What are the key takeaways?" },
     { icon: <FileText />, text: "List the main topics covered" },
     { icon: <MessageSquare />, text: "Explain the core concepts" },
+];
+
+const STUDY_TOOLS = [
+    {
+        label: "Summarize",
+        icon: <BookMarked size={12} />,
+        prompt: "Provide a structured executive summary with key takeaways and source citations.",
+    },
+    {
+        label: "Quiz",
+        icon: <GraduationCap size={12} />,
+        prompt: "Generate 5 multiple-choice practice questions from these documents with an answer key at the end.",
+    },
+    {
+        label: "Flashcards",
+        icon: <Layers size={12} />,
+        prompt: "Create 8 study flashcards in a Markdown table (Question / Term | Answer) based on these sources.",
+    },
+    {
+        label: "Key Concepts",
+        icon: <Lightbulb size={12} />,
+        prompt: "Extract and explain the core concepts, definitions, and formulas with citations.",
+    },
 ];
 
 function formatRelativeTime(dateString) {
@@ -138,6 +165,7 @@ const RagChat = () => {
     const [editTitle, setEditTitle] = useState("");
     const [copiedMsgId, setCopiedMsgId] = useState(null);
     const [expandedSources, setExpandedSources] = useState({});
+    const [previewDocument, setPreviewDocument] = useState(null);
     const [selectedCollection, setSelectedCollection] = useState("");
     const [customDocumentIds, setCustomDocumentIds] = useState(null);
     const [isScopeOpen, setIsScopeOpen] = useState(false);
@@ -542,6 +570,55 @@ const RagChat = () => {
         }));
     };
 
+    const getSourceKey = (msgKey, src, index) => {
+        return `${msgKey}-src-${src.documentId || index}-${src.chunkIndex || index}`;
+    };
+
+    const handleCitationClick = (msgKey, sources, citationNumber) => {
+        const sourceIndex = sources.findIndex(
+            (src, index) =>
+                Number(src.number || index + 1) === Number(citationNumber)
+        );
+
+        if (sourceIndex === -1) return;
+
+        const src = sources[sourceIndex];
+        const sourceKey = getSourceKey(msgKey, src, sourceIndex);
+
+        // Expand the selected source card.
+        setExpandedSources((prev) => ({
+            ...prev,
+            [sourceKey]: true,
+        }));
+
+        // Scroll after React updates the expanded source.
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                document.getElementById(`source-${sourceKey}`)
+                    ?.scrollIntoView({
+                        behavior: "smooth",
+                        block: "center",
+                    });
+            });
+        });
+    };
+
+    const renderCitationMarkdown = (content, sources) => {
+        if (!sources?.length) return content;
+
+        const validNumbers = new Set(
+            sources.map((src, index) => Number(src.number || index + 1))
+        );
+
+        // Convert [1], [2] into identifiable Markdown links without breaking existing [1](url) links.
+        return content.replace(/\[(\d+)\](?!\()/g, (match, number) => {
+            if (!validNumbers.has(Number(number))) return match;
+
+            return `[${number}](#rag-citation-${number})`;
+        });
+    };
+
+
     const hasMessages = messages.length > 0;
 
     return (
@@ -848,9 +925,53 @@ const RagChat = () => {
                                                 <p className="rag-user-text">{msg.content}</p>
                                             ) : (
                                                 <>
-                                                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                                                        {msg.content}
+
+                                                    <ReactMarkdown
+                                                        remarkPlugins={[remarkGfm]}
+                                                        components={{
+                                                            a: ({ href, children, ...props }) => {
+                                                                const citationMatch = href?.match(
+                                                                    /^#rag-citation-(\d+)$/
+                                                                );
+
+                                                                if (citationMatch) {
+                                                                    return (
+                                                                        <button
+                                                                            type="button"
+                                                                            className="rag-citation-chip"
+                                                                            onClick={() =>
+                                                                                handleCitationClick(
+                                                                                    msgKey,
+                                                                                    msg.sources || [],
+                                                                                    Number(citationMatch[1])
+                                                                                )
+                                                                            }
+                                                                            title={`View source ${citationMatch[1]}`}
+                                                                        >
+                                                                            [{citationMatch[1]}]
+                                                                        </button>
+                                                                    );
+                                                                }
+
+                                                                return (
+                                                                    <a
+                                                                        href={href}
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        {...props}
+                                                                    >
+                                                                        {children}
+                                                                    </a>
+                                                                );
+                                                            },
+                                                        }}
+                                                    >
+                                                        {renderCitationMarkdown(
+                                                            msg.content,
+                                                            msg.sources || []
+                                                        )}
                                                     </ReactMarkdown>
+
                                                     {msg.isStreaming && (
                                                         <span
                                                             className="rag-stream-cursor"
@@ -893,11 +1014,12 @@ const RagChat = () => {
                                                 </div>
                                                 <div className="rag-source-list">
                                                     {msg.sources.map((src, sIdx) => {
-                                                        const sourceKey = `${msgKey}-src-${src.documentId || sIdx}-${src.chunkIndex || sIdx}`;
+                                                        const sourceKey = getSourceKey(msgKey, src, sIdx);
                                                         const isExpanded = !!expandedSources[sourceKey];
 
                                                         return (
                                                             <div
+                                                                id={`source-${sourceKey}`}
                                                                 key={sourceKey}
                                                                 className={`rag-source-item ${isExpanded ? "expanded" : ""}`}
                                                             >
@@ -920,7 +1042,24 @@ const RagChat = () => {
                                                                             Keyword match
                                                                         </span>
                                                                     )}
+                                                                    {src.documentId && (
+                                                                        <button
+                                                                            type="button"
+                                                                            className="rag-source-preview-btn"
+                                                                            onClick={(e) => {
+                                                                                e.stopPropagation();
+                                                                                setPreviewDocument({
+                                                                                    documentId: src.documentId,
+                                                                                    highlightText: src.content || "",
+                                                                                });
+                                                                            }}
+                                                                            title="Open in Document Preview"
+                                                                        >
+                                                                            Preview
+                                                                        </button>
+                                                                    )}
                                                                     <button
+                                                                        type="button"
                                                                         className="rag-source-expand-btn"
                                                                         aria-label={isExpanded ? "Collapse source preview" : "Expand source preview"}
                                                                     >
@@ -1021,6 +1160,22 @@ const RagChat = () => {
                                     <span>Clear</span>
                                 </button>
                             )}
+
+                            <div className="rag-study-tools">
+                                {STUDY_TOOLS.map((tool) => (
+                                    <button
+                                        key={tool.label}
+                                        type="button"
+                                        className="rag-study-tool-btn"
+                                        onClick={() => sendMessage(tool.prompt)}
+                                        disabled={isSendingMessage}
+                                        title={tool.prompt}
+                                    >
+                                        {tool.icon}
+                                        <span>{tool.label}</span>
+                                    </button>
+                                ))}
+                            </div>
 
                             {isScopeOpen && (
                                 <div className="rag-scope-popover">
@@ -1160,6 +1315,14 @@ const RagChat = () => {
                     </div>
                 </div>
             </main>
+
+            {previewDocument && (
+                <DocumentPreviewModal
+                    documentId={previewDocument.documentId}
+                    highlightText={previewDocument.highlightText}
+                    onClose={() => setPreviewDocument(null)}
+                />
+            )}
         </div>
     );
 };

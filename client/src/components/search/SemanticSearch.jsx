@@ -180,8 +180,12 @@ const SemanticSearch = () => {
                                         </div>
 
                                         <div className="search-result-actions">
-                                            <span className="search-similarity-badge">
-                                                {(result.similarity * 100).toFixed(1)}% match
+                                            <span
+                                                className={`search-similarity-badge ${result.similarity == null ? "keyword" : ""}`}
+                                            >
+                                                {result.similarity != null
+                                                    ? `${(result.similarity * 100).toFixed(1)}% match`
+                                                    : "Keyword match"}
                                             </span>
                                             {result.document_id && (
                                                 <a

@@ -988,6 +988,49 @@
     background: var(--accent-bg);
 }
 
+.rag-source-preview-btn {
+    padding: 3px 9px;
+    font-size: 11px;
+    font-weight: 600;
+    font-family: inherit;
+    color: var(--accent);
+    background: var(--accent-bg);
+    border: 1px solid var(--accent-border);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+}
+
+.rag-source-preview-btn:hover {
+    background: var(--accent);
+    color: #fff;
+}
+
+.rag-citation-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 2px;
+    padding: 0 5px;
+    font-size: 11.5px;
+    font-weight: 700;
+    font-family: inherit;
+    line-height: 1.5;
+    color: var(--accent);
+    background: var(--accent-bg);
+    border: 1px solid var(--accent-border);
+    border-radius: 5px;
+    cursor: pointer;
+    vertical-align: baseline;
+    transition: all 0.15s;
+}
+
+.rag-citation-chip:hover {
+    background: var(--accent);
+    color: #fff;
+}
+
 .rag-source-expand-btn {
     background: none;
     border: none;
@@ -1117,8 +1160,44 @@
     position: relative;
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
     margin-bottom: 8px;
+}
+
+.rag-study-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-left: auto;
+}
+
+.rag-study-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 500;
+    font-family: inherit;
+    color: var(--text);
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+
+.rag-study-tool-btn:hover:not(:disabled) {
+    color: var(--accent);
+    border-color: var(--accent-border);
+    background: var(--accent-bg);
+}
+
+.rag-study-tool-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
 }
 
 .rag-scope-trigger {

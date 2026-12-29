@@ -259,6 +259,11 @@
     white-space: nowrap;
 }
 
+.search-similarity-badge.keyword {
+    color: var(--accent);
+    background: var(--accent-bg);
+}
+
 .search-open-doc {
     display: inline-flex;
     align-items: center;

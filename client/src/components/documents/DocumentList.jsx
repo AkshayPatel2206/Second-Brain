@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import DocumentPreviewModal from "./DocumentPreviewModal";
 import {
     fetchDocuments,
+    refreshDocuments,
     deleteDocument,
     searchDocuments,
 } from "../../features/documents/documentSlice";
@@ -36,6 +37,24 @@ const DocumentList = ({ onEditDocument }) => {
     useEffect(() => {
         dispatch(fetchDocuments());
     }, [dispatch]);
+
+    const hasProcessingDocuments = useMemo(
+        () =>
+            documents.some(
+                (doc) => doc.status?.toUpperCase() === "PROCESSING"
+            ),
+        [documents]
+    );
+
+    useEffect(() => {
+        if (!hasProcessingDocuments) return;
+
+        const interval = setInterval(() => {
+            dispatch(refreshDocuments(search));
+        }, 2500);
+
+        return () => clearInterval(interval);
+    }, [dispatch, hasProcessingDocuments, search]);
 
     const collections = useMemo(() => {
         const unique = [
@@ -290,12 +309,48 @@ const DocumentList = ({ onEditDocument }) => {
                                 {doc.status && (
                                     <span
                                         className={`doc-status ${getStatusClass(doc.status)}`}
+                                        title={
+                                            doc.status.toUpperCase() === "FAILED" && doc.error_message
+                                                ? doc.error_message
+                                                : undefined
+                                        }
                                     >
                                         <span className="doc-status-dot" />
-                                        {doc.status}
+                                        {doc.status.toUpperCase() === "PROCESSING" &&
+                                        doc.total_chunks > 0
+                                            ? `PROCESSING (${doc.processed_chunks || 0}/${doc.total_chunks})`
+                                            : doc.status}
                                     </span>
                                 )}
                             </div>
+
+                            {doc.status?.toUpperCase() === "PROCESSING" &&
+                                doc.total_chunks > 0 && (
+                                    <div className="doc-progress-wrap">
+                                        <div className="doc-progress-bar">
+                                            <div
+                                                className="doc-progress-fill"
+                                                style={{
+                                                    width: `${Math.min(
+                                                        100,
+                                                        Math.round(
+                                                            ((doc.processed_chunks || 0) /
+                                                                doc.total_chunks) *
+                                                                100
+                                                        )
+                                                    )}%`,
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+
+                            {doc.status?.toUpperCase() === "FAILED" &&
+                                doc.error_message && (
+                                    <p className="doc-error-hint" title={doc.error_message}>
+                                        {doc.error_message}
+                                    </p>
+                                )}
                         </div>
                     ))}
                 </div>

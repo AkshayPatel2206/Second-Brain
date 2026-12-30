@@ -3,10 +3,7 @@ const fs = require("fs/promises");
 const path = require("path");
 const { extractTextFromFile } = require("../services/textExtractorService");
 const { chunkText, saveChunks } = require("../services/chunkService");
-const {
-    generateEmbedding,
-    saveChunkEmbedding
-} = require("../services/embeddingService");
+const { enqueueDocument } = require("../services/ingestionWorker");
 
 const uploadDocument = async (req, res) => {
     let filepath;
@@ -52,9 +49,9 @@ const uploadDocument = async (req, res) => {
         const result = await pool.query(
             `INSERT INTO documents
             (user_id, title, filename, file_type, file_size,
-             file_path, content, status,collection,
-    source_type)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8,$9,$10)
+             file_path, content, status, collection, source_type,
+             total_chunks, processed_chunks, error_message)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
             RETURNING *`,
             [
                 userId,
@@ -66,46 +63,25 @@ const uploadDocument = async (req, res) => {
                 content,
                 "PROCESSING",
                 collection,
-                "upload"
+                "upload",
+                chunks.length,
+                0,
+                null,
             ]
         );
 
         documentId = result.rows[0].id;
         documentSaved = true;
 
-        // 4. Save chunks
+        // 4. Save chunks and enqueue background embedding job
         await saveChunks(documentId, chunks);
+        enqueueDocument(documentId, userId);
 
-        // 5. Fetch saved chunks
-        const chunkResult = await pool.query(
-            `SELECT id, content
-             FROM document_chunks
-             WHERE document_id = $1
-             ORDER BY chunk_index`,
-            [documentId]
-        );
-
-        // 6. Generate and save embeddings
-        for (const chunk of chunkResult.rows) {
-            const embedding = await generateEmbedding(chunk.content);
-
-            await saveChunkEmbedding(chunk.id, embedding);
-        }
-
-        // 7. Mark as completed after every embedding is saved
-        const completedResult = await pool.query(
-            `UPDATE documents
-             SET status = 'COMPLETED'
-             WHERE id = $1 AND user_id = $2
-             RETURNING *`,
-            [documentId, userId]
-        );
-
-        return res.status(201).json({
+        return res.status(202).json({
             success: true,
-            message: "Document uploaded and processed successfully",
-            document: completedResult.rows[0],
-            chunks: chunkResult.rows.length
+            message: "Document uploaded and queued for background indexing",
+            document: result.rows[0],
+            chunks: chunks.length,
         });
 
     } catch (error) {
@@ -392,8 +368,9 @@ const createNote = async (req, res) => {
         const result = await pool.query(
             `INSERT INTO documents
             (user_id, title, filename, file_type, file_size,
-             file_path, content, status, collection, source_type)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             file_path, content, status, collection, source_type,
+             total_chunks, processed_chunks, error_message)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
             RETURNING *`,
             [
                 userId,
@@ -406,6 +383,9 @@ const createNote = async (req, res) => {
                 "PROCESSING",
                 collection,
                 "note",
+                chunks.length,
+                0,
+                null,
             ]
         );
 
@@ -413,33 +393,13 @@ const createNote = async (req, res) => {
         documentSaved = true;
 
         await saveChunks(documentId, chunks);
+        enqueueDocument(documentId, userId);
 
-        const chunkResult = await pool.query(
-            `SELECT id, content
-             FROM document_chunks
-             WHERE document_id = $1
-             ORDER BY chunk_index`,
-            [documentId]
-        );
-
-        for (const chunk of chunkResult.rows) {
-            const embedding = await generateEmbedding(chunk.content);
-            await saveChunkEmbedding(chunk.id, embedding);
-        }
-
-        const completedResult = await pool.query(
-            `UPDATE documents
-             SET status = 'COMPLETED'
-             WHERE id = $1 AND user_id = $2
-             RETURNING *`,
-            [documentId, userId]
-        );
-
-        return res.status(201).json({
+        return res.status(202).json({
             success: true,
-            message: "Note created and indexed successfully",
-            document: completedResult.rows[0],
-            chunks: chunkResult.rows.length,
+            message: "Note created and queued for background indexing",
+            document: result.rows[0],
+            chunks: chunks.length,
         });
     } catch (error) {
         console.error("Create note error:", error);
@@ -521,21 +481,26 @@ const updateDocument = async (req, res) => {
                 });
             }
 
-            await pool.query(
+            const updatedResult = await pool.query(
                 `UPDATE documents
                  SET title = $1,
                      filename = $2,
                      collection = $3,
                      content = $4,
                      file_size = $5,
-                     status = 'PROCESSING'
-                 WHERE id = $6 AND user_id = $7`,
+                     status = 'PROCESSING',
+                     total_chunks = $6,
+                     processed_chunks = 0,
+                     error_message = NULL
+                 WHERE id = $7 AND user_id = $8
+                 RETURNING *`,
                 [
                     nextTitle,
                     `${nextTitle}.md`,
                     nextCollection,
                     nextContent,
                     Buffer.byteLength(nextContent, "utf8"),
+                    chunks.length,
                     id,
                     userId,
                 ]
@@ -547,32 +512,12 @@ const updateDocument = async (req, res) => {
             );
 
             await saveChunks(id, chunks);
+            enqueueDocument(updatedResult.rows[0].id, userId);
 
-            const chunkResult = await pool.query(
-                `SELECT id, content
-                 FROM document_chunks
-                 WHERE document_id = $1
-                 ORDER BY chunk_index`,
-                [id]
-            );
-
-            for (const chunk of chunkResult.rows) {
-                const embedding = await generateEmbedding(chunk.content);
-                await saveChunkEmbedding(chunk.id, embedding);
-            }
-
-            const completedResult = await pool.query(
-                `UPDATE documents
-                 SET status = 'COMPLETED'
-                 WHERE id = $1 AND user_id = $2
-                 RETURNING *`,
-                [id, userId]
-            );
-
-            return res.status(200).json({
+            return res.status(202).json({
                 success: true,
-                message: "Note updated and re-indexed successfully",
-                document: completedResult.rows[0],
+                message: "Note updated and queued for background re-indexing",
+                document: updatedResult.rows[0],
             });
         }
 

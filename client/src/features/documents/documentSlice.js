@@ -22,6 +22,23 @@ export const fetchDocuments = createAsyncThunk(
   }
 );
 
+export const refreshDocuments = createAsyncThunk(
+  "documents/refreshDocuments",
+  async (searchQuery = "", { rejectWithValue }) => {
+    try {
+      const url = searchQuery.trim()
+        ? `/documents/search?q=${encodeURIComponent(searchQuery.trim())}`
+        : "/documents";
+      const { data } = await axiosInstance.get(url);
+      return data.documents;
+    } catch (error) {
+      return rejectWithValue(
+        error.response?.data?.message || "Failed to refresh documents"
+      );
+    }
+  }
+);
+
 export const uploadDocument = createAsyncThunk(
   "documents/uploadDocument",
   async (payload, { rejectWithValue }) => {
@@ -139,6 +156,9 @@ const documentSlice = createSlice({
       .addCase(fetchDocuments.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload;
+      })
+      .addCase(refreshDocuments.fulfilled, (state, action) => {
+        state.documents = action.payload;
       })
       .addCase(uploadDocument.pending, (state) => {
         state.loading = true;

@@ -1,6 +1,6 @@
 import { useState, useRef, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { uploadDocument, fetchDocuments } from "../../features/documents/documentSlice";
+import { uploadDocument } from "../../features/documents/documentSlice";
 import {
     UploadCloud,
     FileText,
@@ -70,12 +70,11 @@ const DocumentUpload = () => {
                 })
             ).unwrap();
             setMessage({
-                text: "Document uploaded successfully!",
+                text: "Document uploaded! Indexing chunks in the background...",
                 type: "success",
             });
             setFile(null);
             if (fileInputRef.current) fileInputRef.current.value = "";
-            dispatch(fetchDocuments());
         } catch (err) {
             setMessage({ text: err || "Upload failed", type: "error" });
         }

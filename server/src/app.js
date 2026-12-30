@@ -4,6 +4,12 @@ const { pool } = require("./config/db");
 const cookieParser = require("cookie-parser");
 const multer = require("multer");
 const app = express();
+const helmet = require("helmet");
+
+const {
+    aiLimiter,
+    apiLimiter,
+} = require("./middleware/rateLimitMiddleware");
 
 const allowedOrigin = process.env.CLIENT_URL || "http://localhost:5173";
 app.use(
@@ -19,6 +25,25 @@ app.options(/.*/, cors({
     origin: allowedOrigin,
     credentials: true
 }));
+
+app.use(
+    helmet({
+        crossOriginResourcePolicy: {
+            policy: "cross-origin",
+        },
+
+        contentSecurityPolicy: {
+            directives: {
+                ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+                "frame-ancestors": ["'self'", allowedOrigin],
+            },
+        },
+
+        xFrameOptions: false,
+    })
+);
+app.use("/api", apiLimiter);
+
 const authRoutes = require("./routes/auth.routes");
 const documentRoutes = require("./routes/documentRoutes");
 const searchRoutes = require("./routes/searchRoutes");
@@ -52,8 +77,8 @@ app.get("/api/health", async (req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/documents", documentRoutes);
-app.use("/api/search", searchRoutes);
-app.use("/api/rag", ragRoutes);
+app.use("/api/search", aiLimiter, searchRoutes);
+app.use("/api/rag", aiLimiter, ragRoutes);
 app.use("/api/conversations", conversationRoutes);
 
 app.use((err, req, res, next) => {

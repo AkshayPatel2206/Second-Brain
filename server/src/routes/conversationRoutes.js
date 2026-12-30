@@ -9,10 +9,16 @@ const {
     deleteConversation
 } = require("../controllers/conversationController");
 const { protect } = require("../middleware/auth.middleware");
+const { validateBody } = require("../middleware/validateMiddleware");
+const {
+    createConversationSchema,
+    renameConversationSchema,
+} = require("../validators/schemas");
 
-router.post("/", protect, createConversation);
+router.post("/", protect, validateBody(createConversationSchema), createConversation);
 router.get("/", protect, getConversations);
 router.get("/:id", protect, getConversationById);
-router.patch("/:id", protect, renameConversation);
+router.patch("/:id", protect, validateBody(renameConversationSchema), renameConversation);
 router.delete("/:id", protect, deleteConversation);
-module.exports = router;        
+
+module.exports = router;

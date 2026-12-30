@@ -18,8 +18,11 @@ CREATE TABLE IF NOT EXISTS documents (
     file_path TEXT,
     content TEXT,
     collection TEXT DEFAULT 'General',
-source_type TEXT DEFAULT 'upload',
+     source_type TEXT DEFAULT 'upload',
     status TEXT,
+    total_chunks INTEGER DEFAULT 0,
+   processed_chunks INTEGER DEFAULT 0,
+   error_message TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 

@@ -1,33 +1,46 @@
 const fs = require("fs/promises");
-const { pdfParse, PDFParse } = require("pdf-parse"); ''
+const { PDFParse } = require("pdf-parse");
 const mammoth = require("mammoth");
 
-const extractTextFromFile = async (filepath, mimetype) => {
+const extractTextFromBuffer = async (buffer, mimetype) => {
+    if (!buffer || !Buffer.isBuffer(buffer)) {
+        throw new Error("Invalid file buffer");
+    }
+
     if (mimetype === "application/pdf") {
-
-        const dataBuffer = await fs.readFile(filepath);
-
         const parser = new PDFParse({
-            data: dataBuffer,
+            data: buffer,
         });
 
-        const result = await parser.getText();
-        await parser.destroy();
-
-        return result.text;
+        try {
+            const result = await parser.getText();
+            return result.text;
+        } finally {
+            await parser.destroy();
+        }
     }
-
 
     if (mimetype === "text/plain" || mimetype === "text/markdown") {
-        return await fs.readFile(filepath, "utf-8");
+        return buffer.toString("utf-8");
     }
 
-    if (mimetype === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
-        const result = await mammoth.extractRawText({ path: filepath });
+    if (
+        mimetype ===
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    ) {
+        const result = await mammoth.extractRawText({ buffer });
         return result.value;
     }
 
     throw new Error("Unsupported file type");
 };
 
-module.exports = { extractTextFromFile };
+const extractTextFromFile = async (filepath, mimetype) => {
+    const dataBuffer = await fs.readFile(filepath);
+    return extractTextFromBuffer(dataBuffer, mimetype);
+};
+
+module.exports = {
+    extractTextFromBuffer,
+    extractTextFromFile,
+};

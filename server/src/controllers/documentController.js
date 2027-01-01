@@ -1,12 +1,16 @@
 const { pool } = require("../config/db");
-const fs = require("fs/promises");
 const path = require("path");
-const { extractTextFromFile } = require("../services/textExtractorService");
+const { extractTextFromBuffer } = require("../services/textExtractorService");
 const { chunkText, saveChunks } = require("../services/chunkService");
 const { enqueueDocument } = require("../services/ingestionWorker");
+const {
+    saveFile,
+    sendFileToResponse,
+    deleteFile,
+} = require("../services/storageService");
 
 const uploadDocument = async (req, res) => {
-    let filepath;
+    let storageKey = null;
     let documentId;
     let documentSaved = false;
 
@@ -18,8 +22,6 @@ const uploadDocument = async (req, res) => {
             });
         }
 
-        filepath = req.file.path;
-
         const userId = req.user.id;
         const title = path.parse(req.file.originalname).name;
         const filename = req.file.originalname;
@@ -27,12 +29,10 @@ const uploadDocument = async (req, res) => {
             ? "text/markdown"
             : req.file.mimetype;
         const fileSize = req.file.size;
-        const storedPath = `uploads/${req.file.filename}`;
-
         const collection = req.body.collection?.trim() || "General";
 
-        // 1. Extract text from File
-        const content = await extractTextFromFile(filepath, fileType);
+        // 1. Extract text from uploaded buffer
+        const content = await extractTextFromBuffer(req.file.buffer, fileType);
 
         if (!content || !content.trim()) {
             throw new Error("No readable text found in File");
@@ -45,7 +45,16 @@ const uploadDocument = async (req, res) => {
             throw new Error("No chunks generated from File");
         }
 
-        // 3. Save document with PROCESSING status
+        // 3. Persist file to configured storage (local or S3/R2)
+        const saved = await saveFile({
+            buffer: req.file.buffer,
+            originalname: filename,
+            mimetype: fileType,
+            userId,
+        });
+        storageKey = saved.storageKey;
+
+        // 4. Save document with PROCESSING status
         const result = await pool.query(
             `INSERT INTO documents
             (user_id, title, filename, file_type, file_size,
@@ -59,7 +68,7 @@ const uploadDocument = async (req, res) => {
                 filename,
                 fileType,
                 fileSize,
-                storedPath,
+                storageKey,
                 content,
                 "PROCESSING",
                 collection,
@@ -73,7 +82,7 @@ const uploadDocument = async (req, res) => {
         documentId = result.rows[0].id;
         documentSaved = true;
 
-        // 4. Save chunks and enqueue background embedding job
+        // 5. Save chunks and enqueue background embedding job
         await saveChunks(documentId, chunks);
         enqueueDocument(documentId, userId);
 
@@ -104,8 +113,8 @@ const uploadDocument = async (req, res) => {
             } catch (cleanupError) {
                 console.error("Processing cleanup failed:", cleanupError);
             }
-        } else if (filepath) {
-            await fs.unlink(filepath).catch((unlinkError) => {
+        } else if (storageKey) {
+            await deleteFile(storageKey).catch((unlinkError) => {
                 console.error("File cleanup failed:", unlinkError);
             });
         }
@@ -208,20 +217,9 @@ const getDocumentById = async (req, res) => {
             return res.type("text/markdown").send(document.content || "");
         }
 
-        const absolutePath = path.resolve(
-            __dirname,
-            "../../",
-            document.file_path
-        );
-
-        return res.sendFile(absolutePath, (error) => {
-            if (error && !res.headersSent) {
-                console.error("View document error:", error);
-                res.status(500).json({
-                    success: false,
-                    message: "Failed to retrieve document"
-                });
-            }
+        return await sendFileToResponse(res, document.file_path, {
+            mimetype: document.file_type,
+            filename: document.filename,
         });
 
 
@@ -256,21 +254,9 @@ const deleteDocument = async (req, res) => {
 
         const document = result.rows[0];
 
-        // Delete physical file only for uploaded files (notes have file_path = null)
+        // Delete physical/cloud file only for uploaded files (notes have file_path = null)
         if (document.file_path) {
-            const absolutePath = path.join(
-                __dirname,
-                "../../uploads",
-                path.basename(document.file_path)
-            );
-
-            try {
-                await fs.unlink(absolutePath);
-            } catch (error) {
-                if (error.code !== "ENOENT") {
-                    throw error;
-                }
-            }
+            await deleteFile(document.file_path);
         }
 
         await pool.query(

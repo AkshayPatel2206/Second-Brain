@@ -5,6 +5,7 @@ import { logoutUser } from "../features/auth/authSlice";
 import DocumentUpload from "../components/documents/DocumentUpload";
 import DocumentList from "../components/documents/DocumentList";
 import NoteEditorModal from "../components/documents/NoteEditorModal";
+import AnalyticsStatsBar from "../components/documents/AnalyticsStatsBar";
 import { Brain, LogOut, Sparkles, Search, Plus } from "lucide-react";
 import "./Documents.css";
 
@@ -108,6 +109,7 @@ const DocumentsPage = () => {
                     </button>
                 </div>
 
+                <AnalyticsStatsBar />
                 <DocumentUpload />
                 <DocumentList onEditDocument={handleEditDocument} />
             </main>

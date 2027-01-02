@@ -4,6 +4,25 @@ const {
 } = require("../services/ragService");
 const { pool } = require("../config/db");
 
+const logRagQuery = async ({
+    userId,
+    conversationId,
+    latencyMs,
+    retrievedChunks,
+    wasAborted = false,
+}) => {
+    try {
+        await pool.query(
+            `INSERT INTO rag_logs
+             (user_id, conversation_id, latency_ms, retrieved_chunks, was_aborted)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [userId, conversationId, latencyMs, retrievedChunks, wasAborted]
+        );
+    } catch (err) {
+        console.error("Failed to record RAG log:", err.message);
+    }
+};
+
 const answerQuestion = async (req, res) => {
     try {
         const {
@@ -29,6 +48,7 @@ const answerQuestion = async (req, res) => {
 
         const userId = req.user.id;
         const trimmedQuestion = question.trim();
+        const startTime = Date.now();
 
         // 1. Verify conversation belongs to logged-in user
         const conversationResult = await pool.query(
@@ -113,6 +133,12 @@ const answerQuestion = async (req, res) => {
                 [conversationId, userId]
             );
         }
+        await logRagQuery({
+            userId,
+            conversationId,
+            latencyMs: Date.now() - startTime,
+            retrievedChunks: result.sources?.length || 0,
+        });
 
         return res.status(200).json({
             success: true,
@@ -163,6 +189,7 @@ const streamQuestion = async (req, res) => {
 
         const userId = req.user.id;
         const trimmedQuestion = question.trim();
+        const startTime = Date.now();
 
         // 3. Verify conversation ownership
         const conversationResult = await pool.query(
@@ -255,6 +282,13 @@ const streamQuestion = async (req, res) => {
                 collection,
             }
         );
+        await logRagQuery({
+            userId,
+            conversationId,
+            latencyMs: Date.now() - startTime,
+            retrievedChunks: sources.length,
+            wasAborted: clientClosed,
+        });
 
         // 10. Save assistant answer if non-empty
         let assistantMessage = null;
@@ -330,7 +364,6 @@ const streamQuestion = async (req, res) => {
         }
     }
 };
-
 
 module.exports = {
     answerQuestion,

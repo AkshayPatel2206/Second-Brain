@@ -55,7 +55,18 @@ CREATE TABLE IF NOT EXISTS messages (
     sources JSONB,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+CREATE TABLE IF Not EXISTS rag_logs(
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) on DELETE CASCADE,
+    conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+    latency_ms INTEGER NOT NULL,
+    retrieved_chunks INTEGER DEFAULT 0,
+    was_aborted BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
 
+CREATE INDEX IF NOT EXISTS idx_rag_logs_user_created
+    ON rag_logs(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_document_chunks_embedding
     ON document_chunks USING hnsw (embedding vector_cosine_ops);
 CREATE INDEX IF NOT EXISTS idx_documents_user_id

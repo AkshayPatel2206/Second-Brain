@@ -49,6 +49,7 @@ const documentRoutes = require("./routes/documentRoutes");
 const searchRoutes = require("./routes/searchRoutes");
 const ragRoutes = require("./routes/ragRoutes");
 const conversationRoutes = require("./routes/conversationRoutes");
+const analyticsRoutes = require("./routes/analyticsRoutes");
 
 
 app.use(express.json());
@@ -80,6 +81,7 @@ app.use("/api/documents", documentRoutes);
 app.use("/api/search", aiLimiter, searchRoutes);
 app.use("/api/rag", aiLimiter, ragRoutes);
 app.use("/api/conversations", conversationRoutes);
+app.use("/api/analytics", analyticsRoutes);
 
 app.use((err, req, res, next) => {
     // errors from Multer itself, such as a file that is too large
